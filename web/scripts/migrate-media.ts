@@ -120,7 +120,7 @@ function parseArgs(argv: string[]) {
   const flags = new Map<string, string | true>();
   for (const arg of argv) {
     const m = /^--([a-z0-9-]+)(?:=(.*))?$/i.exec(arg);
-    if (!m) throw new Error(`Непонятный аргумент: ${arg}\n${USAGE}`);
+    if (!m) throw new FatalError(`Непонятный аргумент: ${arg}\n${USAGE}`);
     flags.set(m[1], m[2] ?? true);
   }
   const known = [
@@ -128,15 +128,15 @@ function parseArgs(argv: string[]) {
     "host", "report", "allow-private-hosts", "allow-remote-db", "help",
   ];
   for (const key of flags.keys()) {
-    if (!known.includes(key)) throw new Error(`Неизвестный флаг --${key}\n${USAGE}`);
+    if (!known.includes(key)) throw new FatalError(`Неизвестный флаг --${key}\n${USAGE}`);
   }
   const modes = (["plan", "dry-run", "apply"] as const).filter((m) => flags.has(m));
-  if (modes.length > 1) throw new Error("Выберите один режим: --plan, --dry-run или --apply");
+  if (modes.length > 1) throw new FatalError("Выберите один режим: --plan, --dry-run или --apply");
   const num = (name: string, fallback: number, min: number) => {
     const raw = flags.get(name);
     if (raw === undefined) return fallback;
     const n = Number(raw);
-    if (!Number.isInteger(n) || n < min) throw new Error(`--${name}: нужно целое число не меньше ${min}`);
+    if (!Number.isInteger(n) || n < min) throw new FatalError(`--${name}: нужно целое число не меньше ${min}`);
     return n;
   };
   const str = (name: string) => {
@@ -259,8 +259,9 @@ function classify(from: string, refs: RefCount[], storage: Storage): Job {
   const media = parseImageUrl(from);
   if (media) {
     const host = hostOf(media.base);
+    // Ссылка по нашей схеме img/<id>/… — это наш же объект в прежнем хранилище, а не чужой сайт.
     if (storage.isCurrent(media.base)) return { ...job, kind: "stored", host };
-    return { ...job, kind: "rebase", host, media, thirdParty: host !== "local" && !storage.isOwnHost(host) };
+    return { ...job, kind: "rebase", host, media };
   }
   if (from.startsWith("/assets/")) return { ...job, kind: "asset", host: "local" };
   if (UPLOAD_RE.test(from)) return { ...job, kind: "upload", host: "local" };
@@ -410,17 +411,18 @@ async function rewriteRefs(sql: postgres.Sql, from: string, to: string) {
         update people set card = jsonb_set(card, '{showreel,poster}', to_jsonb(${to}::text))
         where card->'showreel'->>'poster' = ${from}`
     ).count;
+    // sql.json, а не JSON.stringify: postgres.js сам сериализует jsonb-параметры, строка ушла бы JSON-строкой.
     const patches = await tx<{ person_slug: string; patch: PatchLike }[]>`
       select person_slug, patch from profile_patches
       where patch->'showreel'->>'poster' = ${from}
-         or patch->'photos' @> ${JSON.stringify([{ url: from }])}::jsonb
+         or patch->'photos' @> ${sql.json([{ url: from }])}
       for update`;
     for (const row of patches) {
       const patch = row.patch;
       const next: PatchLike = { ...patch };
       if (Array.isArray(patch.photos)) next.photos = patch.photos.map((p) => (p?.url === from ? { ...p, url: to } : p));
       if (patch.showreel?.poster === from) next.showreel = { ...patch.showreel, poster: to };
-      await tx`update profile_patches set patch = ${JSON.stringify(next)}::jsonb where person_slug = ${row.person_slug}`;
+      await tx`update profile_patches set patch = ${sql.json(next as postgres.JSONValue)} where person_slug = ${row.person_slug}`;
       rows += 1;
     }
     return rows;
@@ -732,7 +734,7 @@ async function main() {
         .filter(Boolean)
         .join(" · "),
   );
-  if (totals.bytesIn) {
+  if (totals.bytesOut) {
     console.log(
       `Объём: исходники ${kb(totals.bytesIn)}; все варианты ${kb(totals.bytesOut)}; ` +
         `card.webp (их грузит каталог) ${kb(totals.cardBytes)}`,
