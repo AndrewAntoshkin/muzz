@@ -13,6 +13,16 @@ jobs:
     defaults:
       run:
         working-directory: web
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kadr
+          POSTGRES_PASSWORD: kadr
+          POSTGRES_DB: kadr
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kadr -d kadr" --health-interval 3s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,7 +32,14 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run db:migrate
+        env:
+          DATABASE_URL: postgres://kadr:kadr@localhost:5432/kadr
       - run: npm test
+        env:
+          DATABASE_URL: postgres://kadr:kadr@localhost:5432/kadr
+          AUTH_SECRET: ci-only-secret-not-used-in-production
+      - run: npm run test:observability
       # В коде есть старые ошибки lint (react-hooks) — пока не блокируем, но видим в отчёте.
       - run: npm run lint
         continue-on-error: true

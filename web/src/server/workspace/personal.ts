@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, lt, not, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { rehearsalCap, parsePlan } from "@/lib/plans";
 import { rehearsalMonthKey } from "@/lib/rehearsal";
@@ -89,23 +89,29 @@ export async function patchSettings(v: Viewer, body: Record<string, unknown>) {
 
 /** Репетиция расходует лимит тарифа. Счётчик атомарный и серверный — «починить» его очисткой браузера нельзя. */
 export async function consumeRehearsal(v: Viewer) {
+  requireRole(v, "actor", "Репетиции доступны только актёрам");
   await ensureSettings(v);
   const month = rehearsalMonthKey();
   const [current] = await db.select().from(T.userSettings).where(eq(T.userSettings.ownerSlug, v.slug)).limit(1);
   const cap = rehearsalCap(parsePlan(current.plan));
-  const used = current.rehearsalsMonth === month ? current.rehearsalsUsed : 0;
-  if (Number.isFinite(cap) && used >= cap) throw conflict("Лимит репетиций на этот месяц исчерпан");
+  if (cap <= 0) throw conflict("Репетиции открываются на тарифе Про");
 
-  await db
+  // Проверка лимита и инкремент — одним UPDATE: два параллельных запроса не проскочат мимо лимита.
+  const sameMonth = eq(T.userSettings.rehearsalsMonth, month);
+  const withinCap = Number.isFinite(cap)
+    ? or(not(sameMonth), lt(T.userSettings.rehearsalsUsed, cap))
+    : undefined;
+  const updated = await db
     .update(T.userSettings)
     .set({
       rehearsalsMonth: month,
       rehearsalsUsed: sql`case when ${T.userSettings.rehearsalsMonth} = ${month} then ${T.userSettings.rehearsalsUsed} + 1 else 1 end`,
       updatedAt: new Date(),
     })
-    .where(eq(T.userSettings.ownerSlug, v.slug));
-  const [row] = await db.select().from(T.userSettings).where(eq(T.userSettings.ownerSlug, v.slug)).limit(1);
-  return { settings: toSettings(row) };
+    .where(and(eq(T.userSettings.ownerSlug, v.slug), withinCap))
+    .returning();
+  if (!updated.length) throw conflict("Лимит репетиций на этот месяц исчерпан");
+  return { settings: toSettings(updated[0]) };
 }
 
 export async function markInboxSeen(v: Viewer) {
