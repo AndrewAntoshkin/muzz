@@ -56,6 +56,13 @@ export function reqSlug(value: unknown, label = "slug") {
   return v;
 }
 
+/** Идентификатор записи (`app_…`, демо-`app-…`). */
+export function reqId(value: unknown, label = "id") {
+  const v = reqStr(value, { label, max: 120 });
+  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(v)) throw badRequest(`${label}: недопустимые символы`);
+  return v;
+}
+
 const SAVED_KEY = /^(casting|project|person):[a-z0-9а-яё][a-z0-9а-яё-]{0,119}$/i;
 export function reqSavedKey(value: unknown) {
   const v = reqStr(value, { label: "key", max: 140 });

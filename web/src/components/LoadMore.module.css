@@ -1,0 +1,50 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 0 8px;
+}
+
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ss-text-muted);
+}
+
+.skeleton {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.skeletonCard {
+  height: 280px;
+  border-radius: 16px;
+  background: var(--ss-surface-subtle);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.skeletonRow {
+  height: 88px;
+  border-radius: 14px;
+  background: var(--ss-surface-subtle);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonCard,
+  .skeletonRow {
+    animation: none;
+  }
+}

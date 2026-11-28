@@ -13,6 +13,8 @@ type AdminUser = {
   access: AccessId;
   isDemo: boolean;
   personSlug: string | null;
+  email: string | null;
+  emailVerified: boolean;
   createdAt: string;
 };
 
@@ -78,6 +80,8 @@ export function AdminUsersView() {
                 <dd>
                   <code>{row.login}</code>
                 </dd>
+                <dt>Почта</dt>
+                <dd>{row.email ? `${row.email}${row.emailVerified ? "" : " (не подтверждена)"}` : "—"}</dd>
                 {row.personSlug ? (
                   <>
                     <dt>Профиль</dt>

@@ -26,7 +26,9 @@ import { useAuth } from "./AuthProvider";
 import { useWorkspace } from "./useWorkspace";
 import { ProjectSettingsModal, parseSettingsTab } from "./ProjectSettingsModal";
 import { CastingSettingsModal, parseCastingSettingsTab } from "./CastingSettingsModal";
+import { decodeSlug } from "@/lib/workspace";
 import { InboxBell } from "./InboxBell";
+import { useRealtimeSnapshot } from "./RealtimeProvider";
 import { PlanBadge } from "./PlanBadge";
 import { PlanModal } from "./PlanModal";
 import { DropdownMenu } from "./DropdownMenu";
@@ -145,7 +147,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { role, cfg, user, logout } = useAuth();
-  const { unread, notice, ready, applications, settings } = useWorkspace();
+  const { unread: demoUnread, notice, ready, getApplication, getProject, getCasting, settings } = useWorkspace();
+  // Настоящие диалоги не входят в снимок рабочего пространства: их непрочитанное считает сервер и присылает realtime.
+  const realtime = useRealtimeSnapshot();
+  const unread = realtime ? (realtime.counters?.chat ?? 0) : demoUnread;
   const userPlan = parsePlan(settings.plan);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [castingSettingsOpen, setCastingSettingsOpen] = useState(false);
@@ -185,7 +190,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const projectSlug = pathname.match(/^\/projects\/([^/]+)/)?.[1];
   const castingSlug = castingDetail ? pathname.match(/^\/castings\/([^/]+)/)?.[1] : undefined;
   const responseId = onResponseDetail ? pathname.match(/^\/responses\/([^/]+)/)?.[1] : undefined;
-  const responseApp = responseId ? applications.find((a) => a.id === responseId) : undefined;
+  const responseApp = responseId ? getApplication(responseId) : null;
   const fromAll = searchParams.get("from") === "all" || searchParams.get("via") === "all";
   const fromResponseId = searchParams.get("from") === "response" ? searchParams.get("app") : null;
   const backTo = backHref(pathname, role, {
@@ -537,7 +542,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
         {children}
-        {projectDetail && role === "casting" && (projectSettingsOpen || settingsTab) && ready && projectSlug ? (
+        {projectDetail && role === "casting" && (projectSettingsOpen || settingsTab) && ready && projectSlug && getProject(decodeSlug(projectSlug)) ? (
           <ProjectSettingsModal
             projectSlug={projectSlug}
             initialTab={settingsTab}
@@ -552,7 +557,7 @@ export function Shell({ children }: { children: ReactNode }) {
             }}
           />
         ) : null}
-        {castingDetail && role === "casting" && (castingSettingsOpen || castingSettingsTab) && ready && castingSlug ? (
+        {castingDetail && role === "casting" && (castingSettingsOpen || castingSettingsTab) && ready && castingSlug && getCasting(decodeSlug(castingSlug)) ? (
           <CastingSettingsModal
             castingSlug={castingSlug}
             initialTab={castingSettingsTab}

@@ -18,6 +18,7 @@ import { decodeSlug } from "@/lib/workspace";
 import { FileStoreRow, fileKindLabel } from "./FileDropzone";
 import { ProjectBoardLink } from "./ProjectBoard";
 import { useWorkspace } from "./useWorkspace";
+import { useProjectDetail } from "./workspace-store";
 
 function ruWord(n: number, one: string, few: string, many: string) {
   const n10 = n % 10;
@@ -107,10 +108,10 @@ const OPEN_TAG: Record<ProjectOpening["tag"], [string, string]> = {
 export function ProjectView({ slug }: { slug: string }) {
   const ws = useWorkspace();
   const { role, ready, responseCount, toggleSaved, saved, flash } = ws;
-  const project = ws.getProject(decodeSlug(slug));
+  const { project, status } = useProjectDetail(decodeSlug(slug));
   const castings = ws.castingsForProject(decodeSlug(slug));
 
-  if (!ready) {
+  if (!ready || status === "loading") {
     return (
       <div className="page-scroll detail-page">
         <p className="catalog-page__lead catalog-page__lead--solo">Загрузка…</p>
@@ -120,7 +121,7 @@ export function ProjectView({ slug }: { slug: string }) {
   if (!project) {
     return (
       <div className="page-scroll">
-        <p className="page-type">Проект не найден</p>
+        <p className="page-type">{status === "error" ? "Не удалось загрузить проект — обновите страницу" : "Проект не найден"}</p>
       </div>
     );
   }

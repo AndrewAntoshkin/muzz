@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo } from "react";
+import { Suspense, useEffect } from "react";
 import { withRole } from "@/lib/roles";
 import { useWorkspace } from "@/components/useWorkspace";
 import { ResponseCards } from "@/components/ResponsesBoard";
+import { ListSkeleton, LoadMore } from "@/components/LoadMore";
+import { useApplicationList } from "@/components/workspace-store";
 
 export default function ResponsesPage() {
   return (
@@ -18,7 +20,7 @@ export default function ResponsesPage() {
 function ResponsesInner() {
   const router = useRouter();
   const params = useSearchParams();
-  const { role, myApplications, applications, getCasting, getProject, ready } = useWorkspace();
+  const { role, getCasting, getProject, ready } = useWorkspace();
   const filterSlug = params.get("casting") || "";
   const openId = params.get("app") || "";
 
@@ -35,10 +37,8 @@ function ResponsesInner() {
     }
   }, [ready, openId, filterSlug, role, router]);
 
-  const rows = useMemo(() => {
-    const list = role === "casting" ? applications : myApplications;
-    return [...list].sort((a, b) => b.createdAt - a.createdAt);
-  }, [role, applications, myApplications]);
+  // Сервер сам отдаёт «мои» отклики по роли: входящие для кастинг-директора, свои — актёру и агенту.
+  const list = useApplicationList({}, { enabled: !openId && !filterSlug });
 
   const pageLead =
     role === "casting"
@@ -67,14 +67,21 @@ function ResponsesInner() {
             <p className="catalog-page__lead catalog-page__lead--solo">{pageLead}</p>
           </header>
 
-          {rows.length ? (
-            <ResponseCards
-              rows={rows}
-              role={role}
-              from="all"
-              getCasting={getCasting}
-              getProject={getProject}
-            />
+          {list.items.length ? (
+            <>
+              <ResponseCards
+                rows={list.items}
+                role={role}
+                from="all"
+                getCasting={getCasting}
+                getProject={getProject}
+              />
+              <LoadMore list={list} />
+            </>
+          ) : list.loading ? (
+            <ListSkeleton kind="row" rows={4} />
+          ) : list.error ? (
+            <LoadMore list={list} />
           ) : (
             <p className="catalog-empty">
               {role === "casting" ? (

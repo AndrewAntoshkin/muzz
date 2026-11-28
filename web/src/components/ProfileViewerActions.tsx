@@ -8,6 +8,7 @@ import { profileSlug, withRole } from "@/lib/roles";
 import { useAuth } from "./AuthProvider";
 import { InviteToCastingDialog, NoAccountDialog } from "./ContactDialogs";
 import { useWorkspace } from "./useWorkspace";
+import { FollowButton } from "./FollowButton";
 
 function isCompanyTarget(slug: string, profession?: string) {
   if (profession === "producer") return true;
@@ -111,7 +112,7 @@ export function WriteButton({
   );
 }
 
-export function ProfileViewerActions({
+function ViewerActions({
   personSlug,
   personName,
   profession,
@@ -244,5 +245,23 @@ export function ProfileViewerActions({
     <div className="detail-hero__actions">
       <WriteButton personSlug={personSlug} personName={personName} profession={profession} label="Написать" primary />
     </div>
+  );
+}
+
+type ViewerActionsProps = Parameters<typeof ViewerActions>[0];
+
+/** Действия над чужим профилем + подписка (на своём профиле кнопки подписки нет). */
+export function ProfileViewerActions(props: ViewerActionsProps) {
+  const { cfg } = useAuth();
+  const isOwn = props.personSlug === profileSlug(cfg);
+  return (
+    <>
+      <ViewerActions {...props} />
+      {isOwn ? null : (
+        <div className="detail-hero__actions" style={{ marginTop: 8 }}>
+          <FollowButton kind="person" id={props.personSlug} showCount />
+        </div>
+      )}
+    </>
   );
 }

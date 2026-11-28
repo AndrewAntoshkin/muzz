@@ -1,4 +1,4 @@
-import { boolean, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { AccessId } from "../lib/access";
 import type { FileKind } from "../lib/file-kinds";
 import type { PersonCard } from "../lib/person-card";
@@ -70,10 +70,49 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   isDemo: boolean("is_demo").notNull().default(false),
   personSlug: text("person_slug").references(() => people.slug),
+  /** Нормализованная почта (нижний регистр). Пусто у аккаунтов, созданных до почты. */
+  email: text("email"),
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  /** Новая почта, пока ссылка не подтверждена. Текущая `email` при этом не меняется. */
+  pendingEmail: text("pending_email"),
+  /** Растёт при смене пароля: JWT с меньшим `tv` перестают приниматься. */
+  tokenVersion: integer("token_version").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("users_person_slug_idx").on(t.personSlug),
   index("users_created_at_idx").on(t.createdAt),
+  uniqueIndex("users_email_unique").on(t.email),
+  uniqueIndex("users_pending_email_unique").on(t.pendingEmail),
+]);
+
+/**
+ * Любой занятый адрес — и подтверждённый, и ожидающий.
+ * Два столбца на `users` сами по себе не запрещают чужой pending совпасть с чужим email.
+ */
+export const emailClaims = pgTable("email_claims", {
+  email: text("email").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+}, (t) => [
+  index("email_claims_user_idx").on(t.userId),
+]);
+
+/** Одноразовые ссылки: подтверждение почты и сброс пароля. В базе только хеш токена. */
+export const authTokens = pgTable("auth_tokens", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"verify" | "reset">().notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  email: text("email").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("auth_tokens_user_kind_idx").on(t.userId, t.kind),
+  index("auth_tokens_expires_idx").on(t.expiresAt),
 ]);
 
 export const files = pgTable("files", {
@@ -141,3 +180,4 @@ export const rateLimits = pgTable("rate_limits", {
 }, (t) => [index("rate_limits_reset_at_idx").on(t.resetAt)]);
 
 export * from "./schema-workspace";
+export * from "./schema-notifications";

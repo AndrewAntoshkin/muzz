@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import {
   SESSION_COOKIE,
   createSessionToken,
-  readSessionToken,
   toSessionUser,
   type SessionUser,
 } from "./session";
@@ -21,13 +20,38 @@ export async function verifyPassword(password: string, passwordHash: string) {
   return compare(password, passwordHash);
 }
 
-export async function getSession(): Promise<SessionUser | null> {
+export type SessionContext = {
+  user: SessionUser;
+  tokenVersion: number;
+  /** false, только если базу не удалось спросить: сессию не продлеваем. */
+  confirmed: boolean;
+};
+
+export async function getSessionContext(): Promise<SessionContext | null> {
+  // Динамический импорт: session-check тянет базу, а скрипты вроде seed-auth
+  // импортируют отсюда только константы демо ещё до dotenv.
+  const { resolveSession } = await import("./session-check");
   const jar = await cookies();
-  return readSessionToken(jar.get(SESSION_COOKIE)?.value);
+  const resolved = await resolveSession(jar.get(SESSION_COOKIE)?.value);
+  if (resolved.status === "anon") return null;
+  if (resolved.status === "revoked") {
+    await clearSessionCookie();
+    return null;
+  }
+  return {
+    user: resolved.user,
+    tokenVersion: resolved.tokenVersion,
+    confirmed: resolved.status === "ok",
+  };
 }
 
-export async function setSessionCookie(user: SessionUser) {
-  const token = await createSessionToken(user);
+export async function getSession(): Promise<SessionUser | null> {
+  const ctx = await getSessionContext();
+  return ctx?.user ?? null;
+}
+
+export async function setSessionCookie(user: SessionUser, tokenVersion: number) {
+  const token = await createSessionToken(user, tokenVersion);
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,

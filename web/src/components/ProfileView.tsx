@@ -22,6 +22,7 @@ import { MonthCalendar } from "./MonthCalendar";
 import { ProfileEditModal, type ProfileEditTab } from "./ProfileEditModal";
 import { StatusModal } from "./StatusModal";
 import { useWorkspace } from "./useWorkspace";
+import { useCastingList, useProjectList } from "./workspace-store";
 import { profileSlug, withRole } from "@/lib/roles";
 import { useDemoRole } from "./useDemoRole";
 
@@ -729,9 +730,9 @@ function ActorLayout({ person, card }: { person: PublicProfile; card: PublicCard
 
 function CastingLayout({ person, card }: { person: PublicProfile; card: PublicCard }) {
   const plan = useVisiblePlan(person);
-  const { castingsForCd, projectsForCd, getProject } = useWorkspace();
-  const activeCastings = castingsForCd(person.slug).filter((c) => c.status !== "closed");
-  const cdProjects = projectsForCd(person.slug);
+  const { getProject } = useWorkspace();
+  const activeCastings = useCastingList({ owner: person.slug, open: true, limit: 30 }).items;
+  const cdProjects = useProjectList({ owner: person.slug, limit: 30 }).items;
 
   return (
     <div className="page-scroll detail-page">

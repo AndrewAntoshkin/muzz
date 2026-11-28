@@ -209,9 +209,42 @@
 }
 
 .ss-head__inbox-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
   padding: 8px 12px 6px;
   font-size: 13px;
   font-weight: 650;
+  color: var(--ss-text-muted);
+}
+
+.ss-head__inbox-status {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ss-text-faint);
+}
+
+.ss-head__inbox-more {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ss-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ss-head__inbox-more:hover:not(:disabled) {
+  background: var(--ss-surface-hover);
+}
+
+.ss-head__inbox-more:disabled {
+  cursor: default;
   color: var(--ss-text-muted);
 }
 
@@ -3485,6 +3518,11 @@ button.btn-primary {
   text-overflow: ellipsis;
 }
 
+.app-main__body--messages .msg-row__preview.is-typing,
+.app-main__body--messages .msg-thread__head .meta.is-typing {
+  color: var(--ss-accent-info);
+}
+
 .app-main__body--messages .msg-row__meta {
   display: flex;
   flex-direction: column;
@@ -3653,6 +3691,19 @@ button.btn-primary {
   line-height: 1;
   color: var(--ss-text-faint);
   text-align: right;
+}
+
+.app-main__body--messages .msg-bubble.is-pending {
+  opacity: 0.6;
+}
+
+.msg-bubble__status {
+  margin-left: 4px;
+  letter-spacing: -0.12em;
+}
+
+.msg-bubble__status[data-status="read"] {
+  color: var(--ss-accent-info);
 }
 
 .app-main__body--messages .msg-card-inline {
@@ -4969,6 +5020,49 @@ html[data-theme="light"] .project-hero-meta__logo--invert {
 
 .auth-error {
   color: #ff8b8b;
+}
+
+.auth-text-link {
+  align-self: flex-end;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-underline-offset: 3px;
+}
+
+.auth-text-link:hover {
+  color: var(--text);
+}
+
+a.auth-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.auth-card .btn-secondary {
+  width: 100%;
+}
+
+.account-security {
+  margin-top: 14px;
+}
+
+.account-security__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.form-note--ok {
+  color: var(--text-muted);
 }
 
 .auth-demo {

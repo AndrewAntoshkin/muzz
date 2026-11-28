@@ -4,9 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { CatalogFilterBar, CatalogSearchField } from "@/components/CatalogFilterBar";
 import { CastingTile, ProjectTile } from "@/components/CatalogTiles";
 import { IconCheck, IconFaces, IconFilm, IconFolder, IconPin, IconProject } from "@/components/icons";
+import { LoadMore } from "@/components/LoadMore";
 import { PersonCard } from "@/components/PersonCard";
 import { useDemoRole } from "@/components/useDemoRole";
 import { useWorkspace } from "@/components/useWorkspace";
+import { useCastingList, useDebounced, useProjectList } from "@/components/workspace-store";
 import {
   ACTOR_PROFESSION_FILTERS,
   CASTING_ROLE_FILTERS,
@@ -14,20 +16,16 @@ import {
   FORMAT_FILTERS,
   PLATFORM_FILTERS,
   PROJECT_STATUS_FILTERS,
-  castingRoleKind,
-  matchesCity,
-  matchesPlatform,
   peopleCountLabel,
-  projectFormats,
   ruCount,
 } from "@/lib/labels";
 import type { FaceCard } from "@/lib/people";
 import { fetchFaces } from "@/lib/people-query";
-import type { Casting, Project } from "@/lib/productions";
 
 type Tab = "all" | "people" | "projects" | "castings";
 
 const PEOPLE_PREVIEW = 10;
+const PREVIEW = 6;
 
 function matchesQuery(hay: string, query: string) {
   if (!query) return true;
@@ -36,14 +34,6 @@ function matchesQuery(hay: string, query: string) {
 
 function personHay(p: FaceCard) {
   return `${p.name} ${p.role} ${p.city} ${p.profession}`;
-}
-
-function projectHay(p: Project) {
-  return `${p.title} ${p.studio} ${p.platform} ${p.kind} ${p.status} ${p.city} ${p.logline}`;
-}
-
-function castingHay(c: Casting, project: Project | null) {
-  return `${c.title} ${c.roleLabel} ${c.text} ${c.meta} ${c.cdName} ${project?.title ?? ""} ${project?.studio ?? ""} ${project?.platform ?? ""}`;
 }
 
 export function UnifiedSearch({
@@ -56,7 +46,7 @@ export function UnifiedSearch({
   remote?: boolean;
 }) {
   const { role } = useDemoRole();
-  const { projects, castings, getProject, castingsForProject, responseCount } = useWorkspace();
+  const { getProject, castingsForProject, responseCount } = useWorkspace();
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [profession, setProfession] = useState("");
@@ -115,42 +105,29 @@ export function UnifiedSearch({
     };
   }, [q, profession, city, remote]);
 
-  const matchedProjects = useMemo(
-    () =>
-      projects.filter((p) => {
-        if (format && !projectFormats(p.kind).includes(format)) return false;
-        if (!matchesCity(p.city, city)) return false;
-        if (!matchesPlatform(p.platform, platform)) return false;
-        if (status && p.status !== status) return false;
-        if (openOnly && !castingsForProject(p.slug).some((c) => c.deadline !== "закрыт")) return false;
-        return matchesQuery(projectHay(p), query);
-      }),
-    [query, projects, format, city, platform, status, openOnly, castingsForProject],
+  const debounced = useDebounced(q.trim(), 300);
+  const projectList = useProjectList(
+    { q: debounced, format, city, platform, status, open: openOnly, limit: tab === "all" ? PREVIEW : 24 },
+    { enabled: tab !== "people" && tab !== "castings" && !urgentOnly && !roleKind },
   );
-
-  const matchedCastings = useMemo(
-    () =>
-      castings.filter((c) => {
-        const project = getProject(c.projectSlug);
-        if (roleKind && castingRoleKind(c.roleLabel) !== roleKind) return false;
-        if (format && project && !projectFormats(project.kind).includes(format)) return false;
-        if (!matchesCity(`${c.meta} ${project?.city ?? ""}`, city)) return false;
-        if (platform && !(matchesPlatform(project?.platform ?? "", platform) || matchesPlatform(c.meta, platform))) {
-          return false;
-        }
-        if (urgentOnly && !c.urgent) return false;
-        return matchesQuery(castingHay(c, project), query);
-      }),
-    [query, castings, getProject, format, city, platform, urgentOnly, roleKind],
+  const castingList = useCastingList(
+    { q: debounced, format, city, platform, role: roleKind, urgent: urgentOnly, limit: tab === "all" ? PREVIEW : 24 },
+    { enabled: tab !== "people" && tab !== "projects" && !status && !openOnly },
   );
+  const matchedProjects = projectList.items;
+  const matchedCastings = castingList.items;
+  const projectTotal = projectList.total ?? matchedProjects.length;
+  const castingTotal = castingList.total ?? matchedCastings.length;
 
   useEffect(() => {
     if (remote) return;
     setRemotePeople(people);
   }, [people, remote]);
 
-  const visibleProjects = tab === "people" || tab === "castings" ? [] : matchedProjects;
-  const visibleCastings = tab === "people" || tab === "projects" ? [] : matchedCastings;
+  const projectsOn = tab !== "people" && tab !== "castings" && !urgentOnly && !roleKind;
+  const castingsOn = tab !== "people" && tab !== "projects" && !status && !openOnly;
+  const visibleProjects = projectsOn ? matchedProjects : [];
+  const visibleCastings = castingsOn ? matchedCastings : [];
   const showPeople = tab === "all" || tab === "people";
   const peopleShown = tab === "people" ? matchedPeople : matchedPeople.slice(0, PEOPLE_PREVIEW);
 
@@ -160,7 +137,7 @@ export function UnifiedSearch({
     visibleCastings.length === 0;
 
   const total =
-    (showPeople ? peopleCount : 0) + visibleProjects.length + visibleCastings.length;
+    (showPeople ? peopleCount : 0) + (projectsOn ? projectTotal : 0) + (castingsOn ? castingTotal : 0);
 
   function reset() {
     setQ("");
@@ -429,7 +406,7 @@ export function UnifiedSearch({
                 <header className="catalog-section__head">
                   <h2 className="catalog-section__title">Проекты</h2>
                   <button type="button" className="catalog-section__link" onClick={() => setTab("projects")}>
-                    Все {matchedProjects.length} →
+                    Все {projectTotal} →
                   </button>
                 </header>
               ) : null}
@@ -438,6 +415,7 @@ export function UnifiedSearch({
                   <ProjectTile key={p.slug} p={p} role={role} related={castingsForProject(p.slug)} />
                 ))}
               </div>
+              {tab === "projects" ? <LoadMore list={projectList} /> : null}
             </section>
           ) : null}
 
@@ -447,7 +425,7 @@ export function UnifiedSearch({
                 <header className="catalog-section__head">
                   <h2 className="catalog-section__title">Кастинги</h2>
                   <button type="button" className="catalog-section__link" onClick={() => setTab("castings")}>
-                    Все {matchedCastings.length} →
+                    Все {castingTotal} →
                   </button>
                 </header>
               ) : null}
@@ -466,6 +444,7 @@ export function UnifiedSearch({
                   );
                 })}
               </div>
+              {tab === "castings" ? <LoadMore list={castingList} /> : null}
             </section>
           ) : null}
         </div>

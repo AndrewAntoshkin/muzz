@@ -57,6 +57,27 @@
       "when": 1757000007000,
       "tag": "0007_search_norm",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1757000008000,
+      "tag": "0008_email_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1757000009000,
+      "tag": "0009_paging_follows",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1757000010000,
+      "tag": "0010_notifications",
+      "breakpoints": true
     }
   ]
 }
