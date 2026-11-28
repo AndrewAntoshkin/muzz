@@ -167,11 +167,15 @@ export async function listCastings(v: Viewer, params: URLSearchParams): Promise<
   const project = slugParam(params, "project");
   const role = pickParam(params, "role", ROLE_KINDS);
   const city = textParam(params, "city", 60);
+  const format = pickParam(params, "format", FORMATS);
+  const platform = textParam(params, "platform", 60);
   const tokens = searchTokens(textParam(params, "q"));
 
   const where = and(
     visibleCasting(v),
     isNull(T.projects.archivedAt),
+    format ? formatCondition(format) : undefined,
+    platform ? contains(sql`${T.projects.platform} || ' ' || ${T.castings.meta}`, platform) : undefined,
     owner ? eq(T.castings.ownerSlug, owner) : undefined,
     project ? eq(T.projects.slug, project) : undefined,
     role ? sql`${ROLE_KIND} = ${role}` : undefined,

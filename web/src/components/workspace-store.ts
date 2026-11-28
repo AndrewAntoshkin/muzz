@@ -405,6 +405,8 @@ export type CastingListParams = {
   role?: string;
   city?: string;
   urgent?: boolean;
+  format?: string;
+  platform?: string;
   open?: boolean;
   limit?: number;
 };

@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { isDeadlinePast, formatDeadline } from "@/lib/deadline";
-import { profileSlug, withRole } from "@/lib/roles";
+import { withRole } from "@/lib/roles";
 import { useAuth } from "./AuthProvider";
 import { useWorkspace } from "./useWorkspace";
+import { useCastingList } from "./workspace-store";
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
@@ -89,13 +90,15 @@ export function InviteToCastingDialog({
   personName?: string;
   onClose: () => void;
 }) {
-  const { cfg, role } = useAuth();
+  const { role } = useAuth();
   const ws = useWorkspace();
+  const myCastings = useCastingList({ owner: "me", open: true, limit: 100 }).items;
   const mine = useMemo(
-    () => ws.castingsForCd(profileSlug(cfg)).filter((c) => c.status !== "closed" && !isDeadlinePast(c.deadlineOn)),
-    [ws, cfg],
+    () => myCastings.filter((c) => c.status !== "closed" && !isDeadlinePast(c.deadlineOn)),
+    [myCastings],
   );
-  const [slug, setSlug] = useState<string>(() => mine[0]?.slug ?? "");
+  const [picked, setSlug] = useState<string>("");
+  const slug = mine.some((c) => c.slug === picked) ? picked : (mine[0]?.slug ?? "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
