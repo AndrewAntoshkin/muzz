@@ -27,6 +27,7 @@ import { useWorkspace } from "./useWorkspace";
 import { ProjectSettingsModal, parseSettingsTab } from "./ProjectSettingsModal";
 import { CastingSettingsModal, parseCastingSettingsTab } from "./CastingSettingsModal";
 import { InboxBell } from "./InboxBell";
+import { useRealtimeSnapshot } from "./RealtimeProvider";
 import { PlanBadge } from "./PlanBadge";
 import { PlanModal } from "./PlanModal";
 import { DropdownMenu } from "./DropdownMenu";
@@ -145,7 +146,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { role, cfg, user, logout } = useAuth();
-  const { unread, notice, ready, applications, settings } = useWorkspace();
+  const { unread: demoUnread, notice, ready, applications, settings } = useWorkspace();
+  // Настоящие диалоги не входят в снимок рабочего пространства: их непрочитанное считает сервер и присылает realtime.
+  const realtime = useRealtimeSnapshot();
+  const unread = realtime ? (realtime.counters?.chat ?? 0) : demoUnread;
   const userPlan = parsePlan(settings.plan);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [castingSettingsOpen, setCastingSettingsOpen] = useState(false);

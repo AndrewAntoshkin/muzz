@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ChatStore, type LiveMessage } from "@/lib/chat-store";
 import { FILE_KIND_MAX_BYTES, VIDEO_ACCEPT, formatFileSize, kindFromMime, parseFileKind } from "@/lib/file-kinds";
 import { lastLine } from "@/lib/workspace";
-import type { ApiThread } from "@/lib/chat-types";
 import { withRole } from "@/lib/roles";
 import { uploadUserFile, type UploadedFile } from "@/lib/upload-client";
 import { useAuth } from "./AuthProvider";
+import { useRealtime } from "./RealtimeProvider";
 import { useWorkspace } from "./useWorkspace";
 import { useSearchParams } from "next/navigation";
 
@@ -262,58 +263,54 @@ function DemoMessenger() {
   );
 }
 
+const subscribeVisibility = (onChange: () => void) => {
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+};
+
+function useDocumentVisible() {
+  return useSyncExternalStore(
+    subscribeVisibility,
+    () => document.visibilityState === "visible",
+    () => true,
+  );
+}
+
+/** Время по часам пользователя: сегодня — «14:05», раньше — «12 нояб.». */
+function clockLabel(ms: number) {
+  const d = new Date(ms);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) {
+    return d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  }
+  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+}
+
+function messageStatus(m: LiveMessage, peerReadAt: number | null): MessageStatus | undefined {
+  if (!m.mine) return undefined;
+  if (m.pending) return "pending";
+  return peerReadAt && peerReadAt >= m.createdAt ? "read" : "sent";
+}
+
+/**
+ * Настоящая переписка: сообщения, прочтения и «печатает…» приходят в реальном времени через RealtimeProvider.
+ * Опроса здесь нет — если push недоступен, деградированный режим RealtimeClient сам сообщит, что перечитать.
+ */
 function LiveMessenger({ initialThread }: { initialThread?: string | null }) {
-  const { role } = useAuth();
-  const [threads, setThreads] = useState<ApiThread[]>([]);
+  const { role, user } = useAuth();
+  const realtime = useRealtime();
+  const meId = user?.id ?? "";
+  const store = useMemo(() => new ChatStore(meId, realtime?.client ?? null), [meId, realtime]);
+  const { threads, status, error: loadError, typing } = useSyncExternalStore(store.subscribe, store.getState, store.getState);
   const [q, setQ] = useState("");
-  const [activeId, setActiveId] = useState<string | null>(initialThread || null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialThread || null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const attach = useChatUpload();
+  const visible = useDocumentVisible();
 
-  const latestRef = useRef(0);
-
-  const load = async () => {
-    const res = await fetch("/api/chat/threads", { credentials: "include" });
-    const data = (await res.json()) as { threads?: ApiThread[]; latest?: number; error?: string };
-    if (!res.ok) {
-      setError(data.error || "Не удалось загрузить чаты");
-      return;
-    }
-    latestRef.current = data.latest ?? 0;
-    setThreads(data.threads || []);
-    setError(null);
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  // Почти-реальное время без WebSocket: дешёвый опрос раз в 15 с, пока вкладка открыта.
-  // Полный список диалогов перезагружаем, только если на сервере что-то изменилось.
-  useEffect(() => {
-    let stopped = false;
-    async function poll() {
-      if (stopped || document.visibilityState !== "visible") return;
-      try {
-        const res = await fetch("/api/chat/poll", { credentials: "include", cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as { latest?: number };
-        if ((data.latest ?? 0) > latestRef.current) await load();
-      } catch {
-        /* сеть моргнула — попробуем в следующий раз */
-      }
-    }
-    const timer = window.setInterval(poll, 15000);
-    const onVisible = () => void poll();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
+  useEffect(() => store.attach(), [store]);
 
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -325,42 +322,38 @@ function LiveMessenger({ initialThread }: { initialThread?: string | null }) {
     });
   }, [threads, q]);
 
-  const active = filtered.find((t) => t.id === activeId) ?? filtered[0] ?? null;
+  const active = filtered.find((t) => t.id === selectedId) ?? filtered[0] ?? null;
+  const activeId = active?.id ?? null;
+  const activeUnread = Boolean(active?.unread);
 
+  // Открытый диалог читаем, только пока вкладку видно: иначе собеседник увидел бы «прочитано» раньше времени.
   useEffect(() => {
-    if (active && activeId !== active.id) setActiveId(active.id);
-  }, [active, activeId]);
-
-  useEffect(() => {
-    if (!active) return;
-    void fetch(`/api/chat/threads/${active.id}`, { method: "PATCH", credentials: "include" });
-  }, [active?.id]);
+    if (activeId && activeUnread && visible) store.markRead(activeId);
+  }, [activeId, activeUnread, visible, store]);
 
   useEffect(() => {
     const el = bodyRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [active?.id, active?.messages.length]);
+  }, [activeId, active?.messages.length]);
+
+  function onDraft(value: string) {
+    setDraft(value);
+    if (activeId && value.trim()) store.notifyTyping(activeId);
+  }
 
   async function send() {
     if (!active || attach.busy) return;
     if (!draft.trim() && !attach.pending) return;
     const text = draft;
-    const fileId = attach.pending?.id;
+    const pending = attach.pending;
     setDraft("");
     attach.clear();
-    const res = await fetch(`/api/chat/threads/${active.id}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, fileId }),
-    });
-    const data = (await res.json()) as { error?: string };
-    if (!res.ok) {
-      setError(data.error || "Не отправилось");
+    setError(null);
+    const failed = await store.send(active.id, text, pending?.id, pending ?? null);
+    if (failed) {
+      setError(failed);
       setDraft(text);
-      return;
     }
-    await load();
   }
 
   return (
@@ -374,15 +367,16 @@ function LiveMessenger({ initialThread }: { initialThread?: string | null }) {
           id: t.id,
           name: t.peer.name,
           preview: last?.file?.filename || last?.text || "Нет сообщений",
-          time: last?.time ?? "",
+          time: last ? clockLabel(last.createdAt) : "",
           unread: t.unread,
+          typing: Boolean(typing[t.id]),
           avatar: t.peer.avatar,
           initials: t.peer.initials,
           bg: t.peer.bg,
-          active: active?.id === t.id,
+          active: activeId === t.id,
         };
       })}
-      onSelect={setActiveId}
+      onSelect={setSelectedId}
       peer={
         active
           ? {
@@ -392,6 +386,7 @@ function LiveMessenger({ initialThread }: { initialThread?: string | null }) {
               initials: active.peer.initials,
               bg: active.peer.bg,
               profileHref: active.peer.profileHref || undefined,
+              typing: Boolean(typing[active.id]),
             }
           : null
       }
@@ -400,20 +395,39 @@ function LiveMessenger({ initialThread }: { initialThread?: string | null }) {
         active?.messages.map((m) => ({
           id: m.id,
           text: m.text,
-          time: m.time,
+          time: clockLabel(m.createdAt),
           mine: m.mine,
           file: m.file || null,
+          status: messageStatus(m, active.peerReadAt),
         })) ?? []
       }
       bodyRef={bodyRef}
       draft={draft}
-      setDraft={setDraft}
+      setDraft={onDraft}
       onSend={() => void send()}
       attach={attach}
-      emptyHint="Пока нет переписок. Напишите человеку с аккаунтом с его профиля."
+      emptyHint={status === "loading" ? "Загружаем переписки…" : "Пока нет переписок. Напишите человеку с аккаунтом с его профиля."}
       startInThread={Boolean(initialThread)}
-      error={error || attach.error}
+      error={error || loadError || attach.error}
     />
+  );
+}
+
+type MessageStatus = "pending" | "sent" | "read";
+
+const STATUS_MARK: Record<MessageStatus, { mark: string; label: string }> = {
+  pending: { mark: "···", label: "Отправляется" },
+  sent: { mark: "✓", label: "Доставлено" },
+  read: { mark: "✓✓", label: "Прочитано" },
+};
+
+function StatusMark({ status }: { status?: MessageStatus }) {
+  if (!status) return null;
+  const { mark, label } = STATUS_MARK[status];
+  return (
+    <span className="msg-bubble__status" data-status={status} title={label} aria-label={label}>
+      {mark}
+    </span>
   );
 }
 
@@ -444,6 +458,7 @@ function MessengerLayout({
     preview: string;
     time: string;
     unread: boolean;
+    typing?: boolean;
     avatar?: string | null;
     initials?: string | null;
     bg?: string | null;
@@ -459,6 +474,7 @@ function MessengerLayout({
     profileHref?: string;
     extraHref?: string;
     extraLabel?: string;
+    typing?: boolean;
   } | null;
   role: string;
   messages: {
@@ -469,6 +485,7 @@ function MessengerLayout({
     card?: { title: string; meta: string; href: string };
     tape?: { title: string; duration?: string; href?: string };
     file?: LayoutFile | null;
+    status?: MessageStatus;
   }[];
   bodyRef: React.RefObject<HTMLDivElement | null>;
   draft: string;
@@ -544,7 +561,11 @@ function MessengerLayout({
               <Avatar src={t.avatar} initials={t.initials} bg={t.bg} />
               <span className="msg-row__main">
                 <span className="msg-row__name">{t.name}</span>
-                <span className="msg-row__preview">{t.preview}</span>
+                {t.typing ? (
+                  <span className="msg-row__preview is-typing">печатает…</span>
+                ) : (
+                  <span className="msg-row__preview">{t.preview}</span>
+                )}
               </span>
               <span className="msg-row__meta">
                 <span className="msg-row__time">{t.time}</span>
@@ -573,8 +594,8 @@ function MessengerLayout({
                 <Avatar src={peer.avatar} initials={peer.initials} bg={peer.bg} size={40} />
                 <span className="msg-thread__who-text">
                   <span className="name">{peer.name}</span>
-                  <span className="meta" title={peer.roleLabel}>
-                    {peer.roleLabel}
+                  <span className={peer.typing ? "meta is-typing" : "meta"} title={peer.roleLabel} aria-live="polite">
+                    {peer.typing ? "печатает…" : peer.roleLabel}
                   </span>
                 </span>
               </Link>
@@ -583,8 +604,8 @@ function MessengerLayout({
                 <Avatar src={peer.avatar} initials={peer.initials} bg={peer.bg} size={40} />
                 <div className="msg-thread__who-text">
                   <div className="name">{peer.name}</div>
-                  <div className="meta" title={peer.roleLabel}>
-                    {peer.roleLabel}
+                  <div className={peer.typing ? "meta is-typing" : "meta"} title={peer.roleLabel} aria-live="polite">
+                    {peer.typing ? "печатает…" : peer.roleLabel}
                   </div>
                 </div>
               </div>
@@ -626,12 +647,18 @@ function MessengerLayout({
                   </div>
                 ) : null}
                 {m.text ? (
-                  <div className={m.mine ? "msg-bubble is-me" : "msg-bubble"}>
+                  <div className={`${m.mine ? "msg-bubble is-me" : "msg-bubble"}${m.status === "pending" ? " is-pending" : ""}`}>
                     {m.text}
-                    <div className="msg-bubble__time">{m.time}</div>
+                    <div className="msg-bubble__time">
+                      {m.time}
+                      <StatusMark status={m.status} />
+                    </div>
                   </div>
                 ) : m.file ? (
-                  <div className="msg-bubble__time msg-bubble__time--loose">{m.time}</div>
+                  <div className="msg-bubble__time msg-bubble__time--loose">
+                    {m.time}
+                    <StatusMark status={m.status} />
+                  </div>
                 ) : null}
               </div>
             ))}
