@@ -1,5 +1,6 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { NextResponse } from "next/server";
+import { errorResponse } from "@/lib/api-error";
 import { getSession } from "@/lib/auth";
 import { BLOB_ALLOWED_CONTENT_TYPES, FILE_KIND_MAX_BYTES, parseFileKind } from "@/lib/file-kinds";
 import { getOwnedFile, markFileReady } from "@/lib/files";
@@ -36,8 +37,9 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(json);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Ошибка загрузки";
-    const status = message === "Unauthorized" ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    if (err instanceof Error && err.message === "Unauthorized") {
+      return NextResponse.json({ error: err.message }, { status: 401 });
+    }
+    return errorResponse(err, { route: "POST /api/files/blob", message: "Ошибка загрузки. Попробуйте ещё раз." });
   }
 }

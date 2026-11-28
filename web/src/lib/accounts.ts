@@ -2,6 +2,9 @@ import { and, asc, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import { parseAccess, type AccessId } from "@/lib/access";
+import { isEmailConflict, isUniqueViolation } from "@/lib/db-errors";
+import { canonicalEmail, emailError } from "@/lib/email-address";
+import { EmailTakenError, claimEmail } from "@/lib/email-claims";
 import { displayName, initialsOf, newId, professionForRole, roleLabel, translitLogin } from "@/lib/identity";
 import { DEMO_LOGIN, DEMO_PASSWORD, hashPassword, toSessionUser, type SessionUser } from "@/lib/auth";
 import type { ApiMessage, ApiPeer, ApiThread } from "@/lib/chat-types";
@@ -23,15 +26,6 @@ async function userById(id: string) {
   return rows[0] ?? null;
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  let cur: unknown = err;
-  for (let i = 0; i < 4 && cur; i++) {
-    if (typeof cur === "object" && (cur as { code?: string }).code === "23505") return true;
-    cur = (cur as { cause?: unknown }).cause;
-  }
-  return false;
-}
-
 function loginCandidate(base: string, attempt: number) {
   if (attempt === 0) return base;
   const suffix = String(Math.floor(Math.random() * 9000) + 1000);
@@ -43,12 +37,17 @@ export async function registerUser(input: {
   lastName: string;
   role: RoleId;
   password: string;
+  email: string;
 }) {
   const firstName = input.firstName.trim().replace(/\s+/g, " ");
   const lastName = input.lastName.trim().replace(/\s+/g, " ");
   if (!firstName || !lastName) throw new Error("Укажите имя и фамилию");
   if (firstName.length > 60 || lastName.length > 60) throw new Error("Слишком длинное имя");
   if (!["actor", "casting", "agent"].includes(input.role)) throw new Error("Некорректная роль");
+  const emailProblem = emailError(input.email);
+  if (emailProblem) throw new Error(emailProblem);
+  const email = canonicalEmail(input.email);
+  if (!email) throw new Error("Укажите почту");
 
   const baseLogin = translitLogin(firstName, lastName);
   const name = displayName(firstName, lastName);
@@ -85,7 +84,12 @@ export async function registerUser(input: {
           passwordHash,
           isDemo: false,
           personSlug,
+          email,
+          emailVerifiedAt: null,
+          pendingEmail: null,
+          tokenVersion: 0,
         });
+        await claimEmail(tx, email, id);
       });
       return {
         user: toSessionUser({
@@ -100,8 +104,11 @@ export async function registerUser(input: {
         }),
         login,
         password: input.password,
+        email,
+        tokenVersion: 0,
       };
     } catch (err) {
+      if (err instanceof EmailTakenError || isEmailConflict(err)) throw new EmailTakenError();
       if (isUniqueViolation(err)) continue;
       throw err;
     }
@@ -126,6 +133,8 @@ export type AdminUserRow = {
   access: AccessId;
   isDemo: boolean;
   personSlug: string | null;
+  email: string | null;
+  emailVerifiedAt: Date | null;
   createdAt: Date;
 };
 
@@ -140,6 +149,8 @@ export async function listUsersForAdmin(): Promise<AdminUserRow[]> {
       access: users.access,
       isDemo: users.isDemo,
       personSlug: users.personSlug,
+      email: users.email,
+      emailVerifiedAt: users.emailVerifiedAt,
       createdAt: users.createdAt,
     })
     .from(users)

@@ -16,7 +16,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:seed-auth": "tsx scripts/seed-auth.ts",
     "db:create-admin": "tsx scripts/create-admin.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "tsx --test src/lib/email-address.test.ts src/lib/password-policy.test.ts src/lib/auth-tokens.test.ts src/lib/app-url.test.ts src/lib/email/templates.test.ts src/lib/email/provider.test.ts",
     "db:seed-workspace": "tsx scripts/seed-workspace.ts",
     "db:enrich": "tsx scripts/enrich-akter1.ts",
     "db:purge-fakes": "tsx scripts/purge-fakes.ts",
@@ -27,11 +28,13 @@
     "db:scrape-kinoteatr": "tsx scripts/scrape-kinoteatr.ts",
     "db:scrape-kinolift": "tsx scripts/scrape-kinolift.ts",
     "storage:up": "docker compose up -d minio",
-    "storage:ensure": "tsx scripts/ensure-storage.ts"
+    "storage:ensure": "tsx scripts/ensure-storage.ts",
+    "test:observability": "tsx --test src/lib/observability/scrub.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1134.0",
     "@aws-sdk/s3-request-presigner": "^3.1134.0",
+    "@sentry/nextjs": "^11.20.0",
     "@vercel/blob": "^2.8.0",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.2",

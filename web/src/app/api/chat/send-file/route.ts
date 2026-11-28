@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sendChatFile } from "@/lib/accounts";
+import { errorResponse } from "@/lib/api-error";
 import { getSession } from "@/lib/auth";
 import { limitOr429 } from "@/lib/rate-limit";
 import { onChatMessage } from "@/server/chat/events";
@@ -21,7 +22,6 @@ export async function POST(req: Request) {
     if (!me.isDemo) defer(() => onChatMessage(me, result.threadId, result.message));
     return NextResponse.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Ошибка";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return errorResponse(err, { route: "POST /api/chat/send-file" });
   }
 }

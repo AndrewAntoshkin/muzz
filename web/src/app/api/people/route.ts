@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { serverErrorResponse } from "@/lib/api-error";
 import { searchFaces } from "@/lib/people";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +34,6 @@ export async function GET(req: Request) {
       headers: { "Cache-Control": "private, max-age=20, stale-while-revalidate=60" },
     });
   } catch (err) {
-    console.error("people search failed", err);
-    return NextResponse.json({ error: "Не удалось загрузить базу", items: [], total: 0 }, { status: 500 });
+    return serverErrorResponse(err, { route: "GET /api/people", message: "Не удалось загрузить базу", body: { items: [], total: 0 } });
   }
 }

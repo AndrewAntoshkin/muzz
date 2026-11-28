@@ -1,7 +1,7 @@
 import { canUseAssistant, type PlanId } from "@/lib/plans";
 import type { Casting } from "@/lib/productions";
 import type { RoleId } from "@/lib/roles";
-import { allCastings, type WorkspaceState } from "@/lib/workspace";
+import type { WorkspaceView } from "@/lib/workspace";
 
 export const ASSISTANT_KIND = "assistant" as const;
 export const ASSISTANT_KIND_LABEL = "Ассистент";
@@ -47,7 +47,7 @@ function roleGender(casting: Casting): "m" | "f" | "any" {
   return "any";
 }
 
-function actorLooksFemale(slug: string, state: WorkspaceState) {
+function actorLooksFemale(slug: string, state: WorkspaceView) {
   if (FEMALE_SLUGS.has(slug)) return true;
   const last = slug.split("-").pop() || slug;
   if (/(ova|eva|ina|skaya)$/i.test(last)) return true;
@@ -56,9 +56,10 @@ function actorLooksFemale(slug: string, state: WorkspaceState) {
   return /(ова|ева|ина|ская)$/i.test(surname);
 }
 
-function pickActorCastings(state: WorkspaceState, meSlug: string): Casting[] {
+function pickActorCastings(state: WorkspaceView, meSlug: string): Casting[] {
   const want = actorLooksFemale(meSlug, state) ? "f" : "m";
-  const open = allCastings(state).filter((casting) => !isClosed(casting));
+  const all = state.picks ?? state.castings;
+  const open = all.filter((casting) => !isClosed(casting));
   const scored = open.map((casting) => {
     const gender = roleGender(casting);
     let score = 0;
@@ -71,7 +72,7 @@ function pickActorCastings(state: WorkspaceState, meSlug: string): Casting[] {
   scored.sort((a, b) => b.score - a.score);
   const preferred = scored.filter((row) => row.score >= 1).map((row) => row.casting);
   const pool = preferred.length >= 2 ? preferred : scored.map((row) => row.casting);
-  if (!pool.length) return allCastings(state).slice(0, 3);
+  if (!pool.length) return all.slice(0, 3);
   return pool.slice(0, Math.min(4, Math.max(2, pool.length)));
 }
 
@@ -103,7 +104,7 @@ function lockedTeaser(): AssistantEvent {
   };
 }
 
-function actorDigest(state: WorkspaceState, meSlug: string): AssistantEvent {
+function actorDigest(state: WorkspaceView, meSlug: string): AssistantEvent {
   const picks = pickActorCastings(state, meSlug);
   const titles = picks.map((casting) => casting.title);
   const text = titles.length
@@ -121,7 +122,7 @@ function actorDigest(state: WorkspaceState, meSlug: string): AssistantEvent {
   };
 }
 
-function castingDigest(state: WorkspaceState): AssistantEvent {
+function castingDigest(state: WorkspaceView): AssistantEvent {
   const names = Array.from(
     new Set((state.pulses ?? []).map((pulse) => pulse.name.trim()).filter(Boolean)),
   );
@@ -144,7 +145,7 @@ function castingDigest(state: WorkspaceState): AssistantEvent {
 
 /** Daily non-AI digest for the inbox (and hub card). Null for agents. */
 export function assistantDigest(
-  state: WorkspaceState,
+  state: WorkspaceView,
   role: RoleId,
   meSlug: string,
   plan: PlanId,

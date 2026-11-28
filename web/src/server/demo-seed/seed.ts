@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import { todayMsk } from "@/lib/deadline";
 import { personaSlug } from "@/server/workspace/viewer";
 import { castingDetails, projectDetails } from "@/server/workspace/mappers";
+import { DEMO_FOLLOWS, DEMO_POSTS } from "./feed-data";
 import { CASTINGS, PROJECTS } from "./productions-data";
 import { seedState } from "./workspace-data";
 
@@ -40,6 +41,7 @@ export async function resetDemoWorkspace() {
     // projects → castings → applications / pins / layouts уходят каскадом
     await tx.delete(T.projects).where(eq(T.projects.isDemo, true));
     await tx.delete(T.feedPosts).where(eq(T.feedPosts.isDemo, true));
+    await tx.delete(T.follows).where(eq(T.follows.isDemo, true));
     await tx.delete(T.actorPulses).where(eq(T.actorPulses.isDemo, true));
     await tx.delete(T.personShortlist).where(inArray(T.personShortlist.ownerSlug, personas));
     await tx.delete(T.savedItems).where(inArray(T.savedItems.ownerSlug, personas));
@@ -159,6 +161,26 @@ export async function resetDemoWorkspace() {
           target: T.actorPulses.personSlug,
           set: { text: pulse.text, availability: pulse.availability, isDemo: true, updatedAt: new Date(pulse.updatedAt) },
         });
+    }
+
+    const now = Date.now();
+    if (DEMO_POSTS.length) {
+      await tx.insert(T.feedPosts).values(
+        DEMO_POSTS.map((p) => ({
+          id: p.id,
+          authorSlug: p.authorSlug,
+          authorRole: p.authorRole,
+          text: p.text,
+          isDemo: true,
+          createdAt: new Date(now - p.hoursAgo * 3_600_000),
+        })),
+      );
+    }
+    if (DEMO_FOLLOWS.length) {
+      await tx
+        .insert(T.follows)
+        .values(DEMO_FOLLOWS.map((f) => ({ followerSlug: personaSlug(f.follower), targetKind: f.kind, targetId: f.id, isDemo: true })))
+        .onConflictDoNothing();
     }
   });
 

@@ -46,8 +46,8 @@ let warnedMisconfig = false;
 /**
  * Транспорт выбирается окружением, код клиента и сервера от него не зависит:
  * - `pusher` — если заданы PUSHER_APP_ID/KEY/SECRET (или явно REALTIME_PROVIDER=pusher);
- * - `sse` — по умолчанию: свой поток Server-Sent Events + Postgres LISTEN/NOTIFY между инстансами;
- * - `poll` — аварийный режим без push: клиенты опрашивают /api/realtime с backoff.
+ * - `sse` — по умолчанию вне Vercel: свой поток Server-Sent Events + Postgres LISTEN/NOTIFY между инстансами;
+ * - `poll` — по умолчанию на Vercel без Pusher, а также аварийный режим без push: клиенты опрашивают /api/realtime с backoff.
  */
 export function realtimeTransport(): RealtimeTransport {
   const forced = env("REALTIME_PROVIDER");
@@ -61,7 +61,10 @@ export function realtimeTransport(): RealtimeTransport {
     }
     return "poll";
   }
-  return pusher ? "pusher" : "sse";
+  if (pusher) return "pusher";
+  // Serverless (Vercel): долгоживущий SSE и LISTEN/NOTIFY через пулер Neon не работают — без Pusher опрашиваем.
+  if (env("VERCEL")) return "poll";
+  return "sse";
 }
 
 export function clientConfig(userId: string): RealtimeClientConfig {

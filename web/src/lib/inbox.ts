@@ -4,12 +4,9 @@ import type { RoleId } from "@/lib/roles";
 import {
   KIND_LABEL,
   STATUS_LABEL,
-  allCastings,
-  findCasting,
-  findProject,
   lastLine,
   threadsFor,
-  type WorkspaceState,
+  type WorkspaceView,
 } from "@/lib/workspace";
 
 export type InboxKind = "message" | "casting" | "project" | "assistant";
@@ -44,12 +41,13 @@ export function relTime(ts: number) {
 }
 
 export function collectInbox(
-  state: WorkspaceState,
+  state: WorkspaceView,
   role: RoleId,
   meSlug: string,
   plan: PlanId,
 ): InboxEvent[] {
   const events: InboxEvent[] = [];
+  const castingBySlug = new Map(state.castings.map((c) => [c.slug, c]));
 
   for (const thread of threadsFor(state, role)) {
     const last = lastLine(thread);
@@ -71,7 +69,7 @@ export function collectInbox(
     for (const app of state.applications) {
       if (app.actorSlug !== meSlug) continue;
       if (app.status === "sent") continue;
-      const casting = findCasting(state, app.castingSlug);
+      const casting = castingBySlug.get(app.castingSlug);
       const title = casting?.title || "Кастинг";
       events.push({
         id: `cast:${app.id}:${app.status}`,
@@ -89,10 +87,10 @@ export function collectInbox(
       });
     }
   } else if (role === "casting") {
-    const mine = new Set(allCastings(state).filter((c) => c.cdSlug === meSlug).map((c) => c.slug));
+    const mine = new Set(state.castings.filter((c) => c.cdSlug === meSlug).map((c) => c.slug));
     for (const app of state.applications) {
       if (!mine.has(app.castingSlug)) continue;
-      const casting = findCasting(state, app.castingSlug);
+      const casting = castingBySlug.get(app.castingSlug);
       events.push({
         id: `cast:${app.id}:${app.status}`,
         kind: "casting",
@@ -106,7 +104,7 @@ export function collectInbox(
   } else if (role === "agent") {
     for (const app of state.applications) {
       if (app.source !== "agent") continue;
-      const casting = findCasting(state, app.castingSlug);
+      const casting = castingBySlug.get(app.castingSlug);
       events.push({
         id: `cast:${app.id}:${app.status}`,
         kind: "casting",
@@ -122,7 +120,7 @@ export function collectInbox(
   for (const key of state.saved) {
     if (!key.startsWith("project:")) continue;
     const slug = key.slice("project:".length);
-    const project = findProject(state, slug);
+    const project = state.projects.find((p) => p.slug === slug);
     if (!project) continue;
     (project.updates ?? []).forEach((update, i) => {
       events.push({

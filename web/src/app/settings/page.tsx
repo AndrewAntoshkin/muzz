@@ -7,6 +7,7 @@ import { PLAN_META, openPlanModal, parsePlan } from "@/lib/plans";
 import { withRole } from "@/lib/roles";
 import { useAuth } from "@/components/AuthProvider";
 import { useWorkspace } from "@/components/useWorkspace";
+import { AccountSecurity } from "@/components/AccountSecurity";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -52,6 +53,8 @@ export default function SettingsPage() {
               {user?.isDemo ? "Выйти из демо" : "Выйти"}
             </button>
           </section>
+
+          <AccountSecurity />
 
           <section className="detail-block kadr-form-card">
             <h2 className="detail-block__title">Подписка</h2>

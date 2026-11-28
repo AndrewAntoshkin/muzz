@@ -5022,6 +5022,49 @@ html[data-theme="light"] .project-hero-meta__logo--invert {
   color: #ff8b8b;
 }
 
+.auth-text-link {
+  align-self: flex-end;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-underline-offset: 3px;
+}
+
+.auth-text-link:hover {
+  color: var(--text);
+}
+
+a.auth-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.auth-card .btn-secondary {
+  width: 100%;
+}
+
+.account-security {
+  margin-top: 14px;
+}
+
+.account-security__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.form-note--ok {
+  color: var(--text-muted);
+}
+
 .auth-demo {
   width: 100%;
 }

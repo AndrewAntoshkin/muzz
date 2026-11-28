@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { serverErrorResponse } from "@/lib/api-error";
 
 export class HttpError extends Error {
   constructor(
@@ -24,8 +25,7 @@ export async function respond<T>(fn: () => Promise<T>, init?: { status?: number 
     if (err instanceof HttpError) {
       return NextResponse.json({ error: err.message, ...(err.extra ?? {}) }, { status: err.status });
     }
-    console.error("[workspace]", err);
-    return NextResponse.json({ error: "Что-то пошло не так. Попробуйте ещё раз." }, { status: 500 });
+    return serverErrorResponse(err, { route: "workspace" });
   }
 }
 

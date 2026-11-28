@@ -3,10 +3,11 @@ import { db } from "@/db";
 import { rehearsalCap, parsePlan } from "@/lib/plans";
 import { rehearsalMonthKey } from "@/lib/rehearsal";
 import type { Availability, WorkspaceSettings } from "@/lib/workspace";
-import { conflict } from "./http";
-import { T, newId, requirePerson, requireRole } from "./common";
+import { conflict, forbidden } from "./http";
+import { T, lookupPeople, newId, requirePerson, requireRole } from "./common";
 import { oneOf, optBool, optOneOf, reqSavedKey, reqSlug, reqStr } from "./validate";
 import { DEFAULT_SETTINGS } from "./snapshot";
+import { toPost } from "./social";
 import type { Viewer } from "./viewer";
 
 export async function setSaved(v: Viewer, body: Record<string, unknown>) {
@@ -39,7 +40,7 @@ export async function createPost(v: Viewer, body: Record<string, unknown>) {
   const id = newId("post");
   await db.insert(T.feedPosts).values({ id, authorSlug: v.slug, authorRole: v.role, text, isDemo: v.demo });
   const [row] = await db.select().from(T.feedPosts).where(eq(T.feedPosts.id, id)).limit(1);
-  return { post: { id, authorRole: v.role, text, createdAt: row.createdAt.getTime() } };
+  return { post: toPost(row, await lookupPeople([v.slug])) };
 }
 
 export async function publishPulse(v: Viewer, body: Record<string, unknown>) {
@@ -77,7 +78,10 @@ export async function patchSettings(v: Viewer, body: Record<string, unknown>) {
   const push = optBool(body.notifyPush, "notifyPush");
   if (push !== undefined) set.notifyPush = push;
   const plan = optOneOf(body.plan, ["standard", "pro", "premium"] as const, "plan");
-  if (plan !== undefined) set.plan = plan;
+  if (plan !== undefined) {
+    if (!v.admin) throw forbidden("Тариф меняет только администратор");
+    set.plan = plan;
+  }
   await db.update(T.userSettings).set(set).where(eq(T.userSettings.ownerSlug, v.slug));
   const [row] = await db.select().from(T.userSettings).where(eq(T.userSettings.ownerSlug, v.slug)).limit(1);
   return { settings: toSettings(row) };

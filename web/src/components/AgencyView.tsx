@@ -1,5 +1,6 @@
 "use client";
 
+import { FollowButton } from "./FollowButton";
 import Link from "next/link";
 import type { AgencyPage } from "@/lib/agencies";
 import type { FaceCard } from "@/lib/people";
@@ -43,6 +44,7 @@ export function AgencyView({
             {rosterCount ? ` · ${rosterCount} в ростере` : ""}
           </p>
           <p className="agency-about">{agency.about}</p>
+          {isOwnAgency ? null : <FollowButton kind="agency" id={agency.id} showCount />}
         </div>
       </section>
 
