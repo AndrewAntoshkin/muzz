@@ -31,7 +31,7 @@ export async function POST(req: Request) {
       return NextResponse.json(BAD, { status: 401 });
     }
     const user = toSessionUser(row);
-    await setSessionCookie(user);
+    await setSessionCookie(user, row.tokenVersion);
     return NextResponse.json({ user });
   } catch (err) {
     console.error("login failed", err);
