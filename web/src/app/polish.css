@@ -1,0 +1,265 @@
+/*
+ * Polish layer: общие токены (типографика, отступы, тап-зоны) и точечные исправления вёрстки.
+ * Радиусы и шкала отступов живут в simplesocial-tokens.css (--ss-radius-*, --ss-space-*).
+ */
+:root {
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 16px;
+  --fs-2xl: 18px;
+  --fs-3xl: 22px;
+  --ss-space-10: 40px;
+  --tap-min: 44px;
+  --gutter: var(--ss-space-4);
+  --card-pad: var(--ss-space-4);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Длинные слова и ссылки не должны раздвигать карточки и давать горизонтальный скролл. */
+.page-scroll,
+.page-scroll * {
+  overflow-wrap: anywhere;
+}
+
+img,
+video {
+  max-width: 100%;
+}
+
+.feed-card__avatar,
+.hub-event__media img {
+  display: block;
+}
+
+.feed-card__avatar {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+/* Афиши с текстом внутри режем по краям — показываем целиком на тёмной подложке. */
+.hub-event__media {
+  background: var(--ss-surface-panel);
+}
+
+.hub-event__media img {
+  object-fit: contain !important;
+}
+
+/* Единые поля и ритм у карточек настроек. */
+.detail-block__title {
+  margin: 0 0 var(--ss-space-3);
+}
+
+.settings-page .detail-kv {
+  row-gap: var(--ss-space-3);
+  margin-bottom: var(--ss-space-3);
+}
+
+.settings-page__link {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.settings-page__link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: inherit;
+}
+
+.settings-page .btn-primary,
+.settings-page .btn-secondary {
+  margin-top: var(--ss-space-2);
+}
+
+/* Одинаковая высота кнопок и полей. */
+.btn-primary,
+.btn-secondary {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 767px) {
+  :root {
+    --card-pad: var(--ss-space-3);
+  }
+
+  .detail-block__link,
+  .hub-block__link,
+  .casting-detail__side-link,
+  .catalog-card__more,
+  .settings-page__link a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    min-height: var(--tap-min);
+  }
+
+  .app-main__body--messages .msg-list__tab {
+    min-height: var(--tap-min);
+    min-width: var(--tap-min);
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .kadr-check {
+    min-height: var(--tap-min);
+    margin: 0;
+  }
+
+  .kadr-check input {
+    width: 22px;
+    height: 22px;
+    flex: none;
+  }
+
+  .kadr-cal-month__label,
+  .kadr-contact-add {
+    min-height: var(--tap-min);
+  }
+
+  .catalog-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ss-space-2);
+  }
+
+  .catalog-stats > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 380px) {
+  .page-scroll {
+    padding-inline: var(--ss-space-2) !important;
+  }
+}
+
+:focus-visible {
+  outline-offset: 2px;
+}
+
+/* —— Репетиция —— */
+.rehearsal {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.rehearsal__bar {
+  padding: var(--ss-space-3) var(--ss-space-4);
+  padding-top: calc(var(--ss-space-3) + env(safe-area-inset-top, 0px));
+}
+
+.rehearsal__bar > div > span {
+  max-width: 100%;
+}
+
+.rehearsal__close {
+  flex: none;
+  width: var(--tap-min);
+  height: var(--tap-min);
+}
+
+.rehearsal__stage {
+  overflow: hidden;
+}
+
+.rehearsal__cam {
+  min-height: 0;
+}
+
+.rehearsal__slate {
+  overflow: hidden;
+}
+
+.rehearsal__slate strong,
+.rehearsal__slate span {
+  overflow-wrap: anywhere;
+}
+
+.rehearsal__cues {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rehearsal__line {
+  overflow-wrap: anywhere;
+}
+
+.rehearsal__error {
+  margin: 0 var(--ss-space-4) var(--ss-space-2);
+}
+
+.rehearsal__dock {
+  padding: var(--ss-space-3) var(--ss-space-4);
+  padding-bottom: calc(var(--ss-space-4) + env(safe-area-inset-bottom, 0px));
+}
+
+.rehearsal__dock .btn-primary,
+.rehearsal__dock .btn-secondary {
+  min-height: var(--tap-min);
+}
+
+.rehearsal__check {
+  min-height: var(--tap-min);
+}
+
+.rehearsal__check input {
+  width: 20px;
+  height: 20px;
+}
+
+@media (max-width: 860px) {
+  .rehearsal__stage {
+    grid-template-rows: minmax(200px, 44%) minmax(0, 1fr);
+    gap: var(--ss-space-3);
+    padding: var(--ss-space-3);
+  }
+
+  .rehearsal__dock {
+    gap: var(--ss-space-2) var(--ss-space-4);
+  }
+
+  .rehearsal__slate {
+    left: var(--ss-space-2);
+    right: var(--ss-space-2);
+    bottom: var(--ss-space-2);
+    gap: 2px;
+    padding: var(--ss-space-2) var(--ss-space-3);
+    border-radius: var(--ss-radius-sm);
+  }
+
+  .rehearsal__slate strong {
+    font-size: var(--fs-2xl);
+  }
+
+  .rehearsal__slate span {
+    font-size: var(--fs-xs);
+  }
+
+  .rehearsal__dock .btn-primary {
+    flex: 1 1 140px;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .rehearsal__stage {
+    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+}

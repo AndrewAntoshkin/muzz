@@ -63,7 +63,7 @@
   height: 40px;
   min-height: 40px;
   padding: 0 12px;
-  border-radius: 20px;
+  border-radius: var(--ss-radius-lg);
   background: var(--ss-surface-input);
   border: 1.5px solid transparent;
   color: var(--ss-text-muted);
@@ -147,7 +147,7 @@
   min-height: 40px;
   margin: 4px 0 8px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: var(--ss-radius-sm);
   background: var(--ss-surface-input);
   border: 1.5px solid transparent;
   box-sizing: border-box;
@@ -188,7 +188,7 @@
   min-height: 34px !important;
   height: auto !important;
   padding: 6px 10px !important;
-  border-radius: 8px !important;
+  border-radius: var(--ss-radius-xs) !important;
   border: none !important;
   background: transparent !important;
   color: var(--ss-text-muted) !important;
@@ -248,7 +248,7 @@
   margin-top: 4px;
   padding: 6px 8px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--ss-radius-xs);
 }
 .sidebar-profile:hover,
 .sidebar-profile.is-active {
@@ -286,7 +286,7 @@
   height: 40px;
   padding: 0 10px 0 12px;
   border: 1px solid var(--ss-surface-hover);
-  border-radius: 10px;
+  border-radius: var(--ss-radius-sm);
   background: var(--ss-surface-input);
   color: var(--ss-text-primary);
   font: inherit;
@@ -594,7 +594,7 @@ body[data-page="projects"] .page-scroll.catalog-page {
   width: 240px;
   padding: 8px;
   background: var(--ss-dropdown);
-  border-radius: 16px;
+  border-radius: var(--ss-radius-md);
   box-shadow: 0 24px 32px -12px rgba(0, 0, 0, 0.28);
 }
 .app-topbar__publish-menu a,
@@ -603,7 +603,7 @@ body[data-page="projects"] .page-scroll.catalog-page {
   width: 100%;
   padding: 10px 12px;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--ss-radius-sm);
   background: transparent;
   color: var(--ss-text-secondary);
   text-align: left;
@@ -626,7 +626,7 @@ body[data-page="projects"] .page-scroll.catalog-page {
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--ss-radius-sm);
   background: var(--ss-surface-input);
   color: var(--ss-text-secondary);
   cursor: pointer;
@@ -700,7 +700,7 @@ body[data-page="projects"] .page-scroll.catalog-page {
 }
 .app-right-rail .hub-task {
   padding: 12px !important;
-  border-radius: 16px !important;
+  border-radius: var(--ss-radius-md) !important;
   background: var(--ss-surface-muted) !important;
 }
 .app-right-rail .hub-task:hover {
@@ -745,7 +745,7 @@ body[data-page="projects"] .page-scroll.catalog-page {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border-radius: 20px;
+  border-radius: var(--ss-radius-lg);
 }
 .rail-person:hover { background: var(--ss-surface-input); }
 .rail-person__ava,
@@ -776,7 +776,7 @@ body[data-page="projects"] .page-scroll.catalog-page {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border-radius: 20px;
+  border-radius: var(--ss-radius-lg);
   text-decoration: none;
 }
 .rail-msg:hover { background: var(--ss-surface-input); }
@@ -883,7 +883,7 @@ body[data-page="projects"] .page-scroll.catalog-page {
 .studio-stat {
   background: var(--ss-surface-subtle) !important;
   border: none !important;
-  border-radius: 20px !important;
+  border-radius: var(--ss-radius-lg) !important;
   box-shadow: none !important;
   color: var(--ss-text-secondary);
 }
@@ -1009,7 +1009,7 @@ a.file-store__row:hover {
   height: 40px;
   padding: 0 16px;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--ss-radius-sm);
   background: transparent;
   color: var(--ss-text-muted);
   font: inherit;
@@ -1026,7 +1026,7 @@ a.file-store__row:hover {
   background: var(--ss-surface-input) !important;
   color: var(--ss-text-muted) !important;
   border: none !important;
-  border-radius: 999px;
+  border-radius: var(--ss-radius-pill);
 }
 
 /* Platform filter reads as chips, like every other filter group */
@@ -1039,7 +1039,7 @@ a.file-store__row:hover {
   width: auto !important;
   padding: 6px 14px 6px 6px !important;
   border: none !important;
-  border-radius: 999px !important;
+  border-radius: var(--ss-radius-pill) !important;
   background: var(--ss-surface-input) !important;
 }
 .platform-pill:hover {
@@ -1089,7 +1089,7 @@ textarea,
 select {
   background: var(--ss-surface-input) !important;
   border: 1.5px solid transparent !important;
-  border-radius: 12px !important;
+  border-radius: var(--ss-radius-sm) !important;
   color: var(--ss-text-secondary) !important;
   font-family: var(--ss-font-body), sans-serif;
   color-scheme: dark;
@@ -1102,7 +1102,7 @@ input[type="text"]:focus, input[type="email"]:focus, textarea:focus, select:focu
 /* Messages — layout lives in globals.css; keep tokens only */
 
 .tag {
-  border-radius: 999px;
+  border-radius: var(--ss-radius-pill);
   font-size: 12px;
   background: transparent !important;
   border: 1px solid var(--ss-border-strong) !important;
@@ -1122,7 +1122,7 @@ input[type="text"]:focus, input[type="email"]:focus, textarea:focus, select:focu
 .tape-upload {
   background: var(--ss-surface-subtle);
   border: 1px dashed var(--ss-border-strong);
-  border-radius: 20px;
+  border-radius: var(--ss-radius-lg);
 }
 
 html, body, body.app-body-root {
@@ -1159,7 +1159,7 @@ html, body, body.app-body-root {
 
 .rail-panel--tip {
   background: var(--ss-surface-subtle) !important;
-  border-radius: 20px;
+  border-radius: var(--ss-radius-lg);
   padding: 12px;
 }
 
@@ -1231,7 +1231,7 @@ html, body, body.app-body-root {
 .cover,
 .rounded-media,
 .media-fill {
-  border-radius: 16px !important;
+  border-radius: var(--ss-radius-md) !important;
   overflow: hidden;
   background: var(--ss-surface-input) !important;
 }
@@ -1410,7 +1410,7 @@ button,
 :focus-visible {
   outline: 2px solid var(--ss-border-focus);
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--ss-radius-xs);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1425,7 +1425,7 @@ button,
   grid-template-columns: 1fr 1fr;
   gap: 2px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: var(--ss-radius-pill);
   background: var(--ss-surface-input);
 }
 
@@ -1436,7 +1436,7 @@ button,
 .theme-switch button {
   height: 32px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ss-radius-pill);
   background: transparent;
   color: var(--ss-text-muted);
   font: inherit;

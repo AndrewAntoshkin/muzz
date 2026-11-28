@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Casting } from "@/lib/productions";
 import {
+  MAX_TAPE_MS,
   formatTapeTime,
+  mediaErrorMessage,
   pickRecorderMime,
   rehearsalCues,
+  studioSubtitle,
   tapeContainer,
   tapeFileName,
   type CueLine,
@@ -28,6 +31,7 @@ export function RehearsalStudio({
   left,
   cap,
   canSend,
+  sendNote,
   onClose,
   onTake,
   onSend,
@@ -38,6 +42,7 @@ export function RehearsalStudio({
   left: number;
   cap: number;
   canSend: boolean;
+  sendNote?: string;
   onClose: () => void;
   onTake: () => void;
   onSend: (file: File, duration: string) => void | Promise<void>;
@@ -62,6 +67,9 @@ export function RehearsalStudio({
   const [mime, setMime] = useState("video/webm");
   const [camReady, setCamReady] = useState(false);
   const [sending, setSending] = useState(false);
+  const [camTry, setCamTry] = useState(0);
+  const finite = Number.isFinite(cap) && Number.isFinite(left);
+  const outOfTakes = finite && left <= 0;
 
   const stopStream = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -71,8 +79,9 @@ export function RehearsalStudio({
   useEffect(() => {
     let gone = false;
     async function openCam() {
+      setCamReady(false);
       if (!navigator.mediaDevices?.getUserMedia) {
-        if (!gone) setError("В этом браузере нет камеры. Откройте Кадр в Chrome или Safari.");
+        if (!gone) setError("В этом браузере нет камеры или страница открыта не по HTTPS. Откройте Кадр в Chrome или Safari.");
         return;
       }
       try {
@@ -89,26 +98,65 @@ export function RehearsalStudio({
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
+        stream.getTracks().forEach((track) => {
+          track.onended = () => {
+            if (gone) return;
+            if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+            setCamReady(false);
+            setError("Камера отключилась. Нажмите «Повторить».");
+            setPhase((p) => (p === "preview" ? p : "live"));
+          };
+        });
         streamRef.current = stream;
+        setError(null);
         setCamReady(true);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => undefined);
         }
-      } catch {
-        if (!gone) setError("Нет доступа к камере или микрофону. Разрешите в браузере и откройте репетицию снова.");
+      } catch (err) {
+        if (!gone) setError(mediaErrorMessage(err));
       }
     }
     void openCam();
+    return () => {
+      gone = true;
+      const rec = recorderRef.current;
+      if (rec) {
+        rec.ondataavailable = null;
+        rec.onstop = null;
+        rec.onerror = null;
+        if (rec.state === "recording") rec.stop();
+      }
+      stopStream();
+    };
+  }, [stopStream, camTry]);
+
+  useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      gone = true;
       document.body.style.overflow = prev;
-      recorderRef.current?.state === "recording" && recorderRef.current.stop();
-      stopStream();
     };
-  }, [stopStream]);
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "record" && phase !== "preview") return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [phase]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && phase !== "record" && !sending) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, sending, onClose]);
 
   useEffect(() => {
     return () => {
@@ -128,7 +176,11 @@ export function RehearsalStudio({
 
   useEffect(() => {
     if (phase !== "record") return;
-    const tick = window.setInterval(() => setElapsed(Date.now() - startedAt.current), 200);
+    const tick = window.setInterval(() => {
+      const ms = Date.now() - startedAt.current;
+      setElapsed(ms);
+      if (ms >= MAX_TAPE_MS && recorderRef.current?.state === "recording") recorderRef.current.stop();
+    }, 200);
     return () => window.clearInterval(tick);
   }, [phase]);
 
@@ -150,7 +202,7 @@ export function RehearsalStudio({
   }, [phase, autoScroll]);
 
   function startCountdown() {
-    if (!streamRef.current) return;
+    if (!streamRef.current || outOfTakes) return;
     setError(null);
     setCount(3);
     setPhase("count");
@@ -159,6 +211,12 @@ export function RehearsalStudio({
   function startRecording() {
     const stream = streamRef.current;
     if (!stream || recorderRef.current?.state === "recording") return;
+    if (outOfTakes) {
+      setError("Лимит репетиций на этот месяц исчерпан.");
+      setPhase("live");
+      return;
+    }
+    if (cuesRef.current) cuesRef.current.scrollTop = 0;
     const type = pickRecorderMime();
     chunksRef.current = [];
     try {
@@ -166,6 +224,10 @@ export function RehearsalStudio({
       setMime(rec.mimeType || type || "video/webm");
       rec.ondataavailable = (e) => {
         if (e.data.size) chunksRef.current.push(e.data);
+      };
+      rec.onerror = () => {
+        setError("Запись прервалась. Попробуйте ещё раз.");
+        setPhase("live");
       };
       rec.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || type || "video/webm" });
@@ -185,6 +247,7 @@ export function RehearsalStudio({
       recorderRef.current = rec;
       startedAt.current = Date.now();
       setElapsed(0);
+      setError(null);
       try {
         rec.start(200);
       } catch {
@@ -206,7 +269,10 @@ export function RehearsalStudio({
     if (blobUrl) URL.revokeObjectURL(blobUrl);
     setBlobUrl(null);
     setShowSlate(false);
+    setError(null);
+    if (cuesRef.current) cuesRef.current.scrollTop = 0;
     setPhase("live");
+    if (!camReady) setCamTry((n) => n + 1);
     if (videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
       void videoRef.current.play().catch(() => undefined);
@@ -226,8 +292,11 @@ export function RehearsalStudio({
     const file = fileFromBlob();
     if (!file || sending) return;
     setSending(true);
+    setError(null);
     try {
       await onSend(file, formatTapeTime(elapsed));
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Не удалось отправить. Дубль не потерян — попробуйте ещё раз или сохраните файл.");
     } finally {
       setSending(false);
     }
@@ -245,7 +314,6 @@ export function RehearsalStudio({
   }
 
   const recording = phase === "record";
-  const finite = Number.isFinite(cap) && Number.isFinite(left);
 
   return createPortal(
     <div className="rehearsal" role="dialog" aria-modal="true" aria-label="Репетиция">
@@ -253,14 +321,13 @@ export function RehearsalStudio({
         <div>
           <strong>Репетиция</strong>
           <span>
-            {casting.title}
-            {projectTitle ? ` · ${projectTitle}` : ""}
+            {studioSubtitle(casting.title, projectTitle)}
           </span>
         </div>
         <span className="rehearsal__quota">
           {finite ? `ещё ${left} из ${cap} в этом месяце` : "безлимит"}
         </span>
-        <button type="button" className="rehearsal__close" onClick={onClose} aria-label="Закрыть" disabled={recording}>
+        <button type="button" className="rehearsal__close" onClick={onClose} aria-label="Закрыть" disabled={recording || sending}>
           ×
         </button>
       </div>
@@ -300,7 +367,7 @@ export function RehearsalStudio({
         </div>
       </div>
 
-      {error ? <p className="rehearsal__error">{error}</p> : null}
+      {error ? <p className="rehearsal__error" role="alert">{error}</p> : null}
 
       <div className="rehearsal__dock">
         {phase !== "preview" ? (
@@ -318,14 +385,21 @@ export function RehearsalStudio({
                 Стоп
               </button>
             ) : (
-              <button type="button" className="btn-primary" onClick={startCountdown} disabled={phase === "count" || !camReady}>
-                {phase === "count" ? "…" : camReady ? "Начать" : "Камера…"}
-              </button>
+              <>
+                {!camReady && error ? (
+                  <button type="button" className="btn-secondary" onClick={() => setCamTry((n) => n + 1)}>
+                    Повторить
+                  </button>
+                ) : null}
+                <button type="button" className="btn-primary" onClick={startCountdown} disabled={phase === "count" || !camReady || outOfTakes}>
+                  {phase === "count" ? "…" : outOfTakes ? "Лимит исчерпан" : camReady ? "Начать" : "Камера…"}
+                </button>
+              </>
             )}
           </>
         ) : (
           <>
-            <button type="button" className="btn-secondary" onClick={retake} disabled={sending}>
+            <button type="button" className="btn-secondary" onClick={retake} disabled={sending || outOfTakes} title={outOfTakes ? "Лимит репетиций исчерпан" : undefined}>
               Ещё дубль
             </button>
             <button type="button" className="btn-secondary" onClick={saveLocal} disabled={sending}>
@@ -336,7 +410,7 @@ export function RehearsalStudio({
                 {sending ? "Сохраняю…" : "Отправить в кастинг"}
               </button>
             ) : (
-              <span className="rehearsal__quota">Отклик уже ушёл — можно сохранить дубль себе</span>
+              <span className="rehearsal__quota">{sendNote || "Отклик уже ушёл — можно сохранить дубль себе"}</span>
             )}
           </>
         )}

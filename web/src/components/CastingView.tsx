@@ -582,6 +582,7 @@ export function CastingView({ slug }: { slug: string }) {
           left={left}
           cap={cap}
           canSend={!applied && !closed}
+          sendNote={applied ? undefined : "Набор закрыт — можно сохранить дубль себе"}
           onClose={() => setStudioOpen(false)}
           onTake={bumpRehearsal}
           onSend={async (file, duration) => {

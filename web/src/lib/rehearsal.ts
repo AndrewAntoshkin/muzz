@@ -52,7 +52,10 @@ export function rehearsalLeft(plan: PlanId, used: number) {
 export function rehearsalCues(casting: Casting): CueLine[] {
   const script = SCRIPTS[casting.slug];
   if (script) return script;
-  const lines: CueLine[] = [{ who: "note", text: `${casting.roleLabel} · ${casting.title}` }];
+  const heading = casting.title.toLowerCase().includes(casting.roleLabel.toLowerCase())
+    ? casting.title
+    : `${casting.roleLabel} · ${casting.title}`;
+  const lines: CueLine[] = [{ who: "note", text: heading }];
   for (const scene of casting.scenes ?? []) {
     lines.push({ who: "note", text: `${scene.title} · ${scene.meta}` });
   }
@@ -103,4 +106,30 @@ export function formatTapeTime(ms: number) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export const MAX_TAPE_MS = 3 * 60 * 1000;
+
+/** Текст ошибки камеры по имени DOMException — «нет доступа» и «нет камеры» лечатся по-разному. */
+export function mediaErrorMessage(err: unknown) {
+  const name = err instanceof Error ? err.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError") {
+    return "Нет доступа к камере или микрофону. Разрешите доступ в настройках браузера и нажмите «Повторить».";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError") {
+    return "Камера или микрофон не найдены. Подключите устройство и нажмите «Повторить».";
+  }
+  if (name === "NotReadableError" || name === "AbortError" || name === "TrackStartError") {
+    return "Камера занята другим приложением. Закройте его и нажмите «Повторить».";
+  }
+  if (err instanceof Error && err.message === "timeout") {
+    return "Камера не отвечает. Проверьте разрешение в браузере и нажмите «Повторить».";
+  }
+  return "Не удалось включить камеру. Нажмите «Повторить».";
+}
+
+/** Заголовок студии без повтора: в названии кастинга уже может стоять проект. */
+export function studioSubtitle(title: string, projectTitle?: string) {
+  if (!projectTitle || title.toLowerCase().includes(projectTitle.toLowerCase())) return title;
+  return `${title} · ${projectTitle}`;
 }

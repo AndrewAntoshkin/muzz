@@ -5,6 +5,7 @@ import { AppFrame } from "@/components/AppFrame";
 import { AuthProvider } from "@/components/AuthProvider";
 import { PwaRegister } from "@/components/PwaRegister";
 import "./globals.css";
+import "./polish.css";
 
 const THEME_BOOT = `(function(){try{var t=localStorage.getItem("kadr-theme");if(t!=="light"&&t!=="dark")t="dark";document.documentElement.setAttribute("data-theme",t);document.documentElement.style.colorScheme=t;var c=t==="light"?"#ffffff":"#121212";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",c);}catch(e){document.documentElement.setAttribute("data-theme","dark");}})();`;
 
