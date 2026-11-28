@@ -85,12 +85,57 @@ export type Application = {
 
 export type FeedPost = {
   id: string;
+  authorSlug: string;
   authorRole: RoleId;
   authorName: string;
   authorAvatar: string;
   text: string;
   createdAt: number;
 };
+
+/** На кого можно подписаться: человек любой профессии или агентство (организация). */
+export type FollowKind = "person" | "agency";
+
+export type FollowStatus = {
+  kind: FollowKind;
+  id: string;
+  /** Подписан ли зритель. */
+  following: boolean;
+  followers: number;
+  /** На сколько аккаунтов подписан сам профиль (для агентств всегда 0). */
+  follows: number;
+};
+
+export type FollowEntry = {
+  kind: FollowKind;
+  id: string;
+  name: string;
+  avatar: string | null;
+  meta: string;
+  createdAt: number;
+};
+
+export type PersonBrief = {
+  slug: string;
+  name: string;
+  avatar: string | null;
+  meta: string;
+};
+
+/** Страница keyset-выдачи. `nextCursor` — непрозрачная строка для следующего запроса, null — дальше пусто. `total` приходит только с первой страницей. */
+export type Page<T> = { items: T[]; nextCursor: string | null; total?: number };
+
+export type CastingPage = Page<Casting> & { projects: Project[] };
+export type ProjectPage = Page<Project> & { castings: Casting[] };
+export type ApplicationPage = Page<Application> & { castings: Casting[]; projects: Project[] };
+
+/** following — свои посты и посты подписок; global — все посты (для тех, кто ни на кого не подписан). */
+export type FeedMode = "following" | "global";
+export type FeedPage = Page<FeedPost> & { mode: FeedMode; suggestions?: (PersonBrief & { posts: number })[] };
+
+export type CastingDetail = { casting: Casting; project: Project | null; applications: Application[] };
+export type ProjectDetail = { project: Project; castings: Casting[] };
+export type ApplicationDetail = { application: Application; casting: Casting; project: Project | null };
 
 export type ChatPeer = {
   name: string;
@@ -165,6 +210,7 @@ export type WorkspaceViewer = {
   demo: boolean;
 };
 
+/** Форма демо-сида (src/server/demo-seed): из неё заливается демо-пространство. */
 export type WorkspaceState = {
   me: WorkspaceViewer;
   /** Всё, что новее этой отметки в «уведомлениях», считается непрочитанным. */
@@ -181,6 +227,64 @@ export type WorkspaceState = {
   boards: CastingPin[];
   shortlist: ShortlistPerson[];
   roleLayout: RoleLayout[];
+};
+
+/** Серверные счётчики: вместо подсчёта по полному списку на клиенте. */
+export type WorkspaceCounts = {
+  /** Открытые кастинги в каталоге. */
+  openCastings: number;
+  /** Свои проекты и кастинги (кастинг-директор). */
+  myProjects: number;
+  myCastings: number;
+  /** «Мои отклики»: актёр — свои, агент — свои предложения, кастинг-директор — все по своим кастингам. */
+  myApplications: number;
+  /** Актёр: приглашения на очные. */
+  invited: number;
+  /** Кастинг-директор: входящие отклики и предложения (без своих приглашений) и шорт-лист. */
+  incoming: number;
+  shortlisted: number;
+  myPosts: number;
+  following: number;
+  followers: number;
+};
+
+/**
+ * Ограниченный по размеру снимок «моего» пространства: настройки, избранное, доска, счётчики и последние события.
+ * Каталог (проекты, кастинги, отклики, лента) сюда не входит — он грузится постранично.
+ */
+export type WorkspaceSession = {
+  me: WorkspaceViewer;
+  inboxSeenAt: number;
+  settings: WorkspaceSettings;
+  saved: string[];
+  shortlist: ShortlistPerson[];
+  pulses: ActorPulse[];
+  profilePatches: Record<string, ProfilePatch>;
+  boards: CastingPin[];
+  roleLayout: RoleLayout[];
+  threads: ChatThread[];
+  counts: WorkspaceCounts;
+  /** Последние изменения по откликам (по роли), свежие сверху: колокольчик и правая панель. */
+  activity: Application[];
+  /** Открытые кастинги для подборки ассистента (актёр): срочные и новые. */
+  picks: string[];
+  /** Кастинги и проекты, на которые ссылаются activity, picks и подписки на проекты из избранного. */
+  castings: Casting[];
+  projects: Project[];
+};
+
+/** Срез пространства, из которого собираются колокольчик и подсказки ассистента. */
+export type WorkspaceView = {
+  threads: ChatThread[];
+  saved: string[];
+  pulses: ActorPulse[];
+  /** Последние события по откликам (WorkspaceSession.activity). */
+  applications: Application[];
+  /** Всё, что уже загружено на клиент. */
+  castings: Casting[];
+  projects: Project[];
+  /** Пул для подборки ассистента; без него — все известные кастинги. */
+  picks?: Casting[];
 };
 
 const COVERS = [
@@ -204,40 +308,6 @@ export const KIND_LABEL: Record<AppKind, string> = {
   invite: "Приглашение",
 };
 
-
-export function allProjects(state: WorkspaceState): Project[] {
-  return state.projects;
-}
-
-export function allCastings(state: WorkspaceState): Casting[] {
-  return state.castings;
-}
-
-export function findProject(state: WorkspaceState, slug: string) {
-  return state.projects.find((p) => p.slug === slug) ?? null;
-}
-
-export function findCasting(state: WorkspaceState, slug: string) {
-  return state.castings.find((c) => c.slug === slug) ?? null;
-}
-
-export function castingsOfProject(state: WorkspaceState, projectSlug: string) {
-  return state.castings.filter((c) => c.projectSlug === projectSlug);
-}
-
-export function projectsOfCd(state: WorkspaceState, cdSlug: string) {
-  const fromCastings = new Set(state.castings.filter((c) => c.cdSlug === cdSlug).map((c) => c.projectSlug));
-  return state.projects.filter((p) => p.cdSlug === cdSlug || fromCastings.has(p.slug));
-}
-
-export function castingsOfCd(state: WorkspaceState, cdSlug: string) {
-  return state.castings.filter((c) => c.cdSlug === cdSlug);
-}
-
-/** Число откликов считает сервер (видно всем); владельцу кастинга оно совпадает с длиной его списка откликов. */
-export function responseCount(_state: WorkspaceState, casting: Casting) {
-  return casting.responses;
-}
 
 export function decodeSlug(slug: string) {
   try {
@@ -274,13 +344,13 @@ export function lastLine(thread: ChatThread) {
   return last;
 }
 
-export function threadsFor(state: WorkspaceState, role: RoleId) {
+export function threadsFor(state: { threads: ChatThread[] }, role: RoleId) {
   return state.threads
     .filter((t) => t.roles.includes(role) && t.views[role])
     .slice()
     .sort((a, b) => (lastLine(b)?.createdAt ?? 0) - (lastLine(a)?.createdAt ?? 0));
 }
 
-export function unreadCount(state: WorkspaceState, role: RoleId) {
+export function unreadCount(state: { threads: ChatThread[] }, role: RoleId) {
   return threadsFor(state, role).filter((t) => t.unreadFor.includes(role)).length;
 }
