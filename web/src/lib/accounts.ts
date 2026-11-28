@@ -235,6 +235,7 @@ export async function listThreadsForUser(me: SessionUser): Promise<ApiThread[]> 
         avatar: people.imageUrl,
         initials: people.initials,
         bg: people.bg,
+        lastReadAt: chatThreadMembers.lastReadAt,
       })
       .from(chatThreadMembers)
       .innerJoin(users, eq(users.id, chatThreadMembers.userId))
@@ -252,8 +253,10 @@ export async function listThreadsForUser(me: SessionUser): Promise<ApiThread[]> 
   const fileMap = new Map(fileRows.map((row) => [row.id, row]));
 
   const peerByThread = new Map<string, ApiPeer>();
+  const peerReadByThread = new Map<string, number | null>();
   for (const row of peerRows) {
     if (peerByThread.has(row.threadId)) continue;
+    peerReadByThread.set(row.threadId, row.lastReadAt?.getTime() ?? null);
     const name = `${row.firstName} ${row.lastName}`.trim();
     peerByThread.set(row.threadId, {
       userId: row.userId,
@@ -285,6 +288,7 @@ export async function listThreadsForUser(me: SessionUser): Promise<ApiThread[]> 
       peer,
       unread: msgs.some((m) => m.senderId !== me.id && m.createdAt.getTime() > lastRead),
       updatedAt: thread.updatedAt.getTime(),
+      peerReadAt: peerReadByThread.get(thread.id) ?? null,
       messages: msgs.map((m) => {
         const attached = m.fileId ? fileMap.get(m.fileId) : null;
         return {
@@ -300,16 +304,6 @@ export async function listThreadsForUser(me: SessionUser): Promise<ApiThread[]> 
     });
   }
   return out;
-}
-
-/** Самое свежее обновление среди диалогов пользователя: дешёвая проверка «есть ли новое». */
-export async function latestThreadUpdate(userId: string): Promise<number> {
-  const [row] = await db
-    .select({ latest: sql<Date | null>`max(${chatThreads.updatedAt})` })
-    .from(chatThreadMembers)
-    .innerJoin(chatThreads, eq(chatThreads.id, chatThreadMembers.threadId))
-    .where(eq(chatThreadMembers.userId, userId));
-  return row?.latest ? new Date(row.latest).getTime() : 0;
 }
 
 /** У профиля нет аккаунта — написать некому. Клиент показывает приглашение в «Кадр» вместо тупика. */
@@ -417,11 +411,21 @@ export async function sendChatMessage(me: SessionUser, threadId: string, text: s
   } satisfies ApiMessage;
 }
 
-export async function markThreadRead(me: SessionUser, threadId: string) {
-  await db
+/** Отметить диалог прочитанным. Возвращает момент прочтения или `null`, если новых сообщений от собеседника не было. */
+export async function markThreadRead(me: SessionUser, threadId: string): Promise<Date | null> {
+  const readAt = new Date();
+  const rows = await db
     .update(chatThreadMembers)
-    .set({ lastReadAt: new Date() })
-    .where(and(eq(chatThreadMembers.threadId, threadId), eq(chatThreadMembers.userId, me.id)));
+    .set({ lastReadAt: readAt })
+    .where(
+      and(
+        eq(chatThreadMembers.threadId, threadId),
+        eq(chatThreadMembers.userId, me.id),
+        sql`exists (select 1 from ${chatMessages} where ${chatMessages.threadId} = ${threadId} and ${chatMessages.senderId} <> ${me.id} and ${chatMessages.createdAt} > coalesce(${chatThreadMembers.lastReadAt}, '-infinity'::timestamptz))`,
+      ),
+    )
+    .returning({ threadId: chatThreadMembers.threadId });
+  return rows.length ? readAt : null;
 }
 
 export async function findUserByPersonSlug(personSlug: string) {
