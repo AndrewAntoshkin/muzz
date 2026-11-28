@@ -105,7 +105,7 @@ const VGIK_EVENTS: EventItem[] = listEvents().map((event) => ({
 }));
 
 function actorActions(ws: ReturnType<typeof useWorkspace>): ActionItem[] {
-  const mine = ws.myApplications.slice(0, 3).map((a) => {
+  const mine = ws.activity.slice(0, 3).map((a) => {
     const c = ws.getCasting(a.castingSlug);
     return {
       kind: a.status === "invited" ? "Приглашение" : a.status === "shortlist" ? "Шорт-лист" : "Самопроба",
@@ -116,7 +116,7 @@ function actorActions(ws: ReturnType<typeof useWorkspace>): ActionItem[] {
     };
   });
   if (mine.length) return mine;
-  return ws.castings
+  return ws.picks
     .filter((c) => c.urgent)
     .slice(0, 2)
     .map((c) => ({
@@ -129,7 +129,7 @@ function actorActions(ws: ReturnType<typeof useWorkspace>): ActionItem[] {
 }
 
 function castingActions(ws: ReturnType<typeof useWorkspace>): ActionItem[] {
-  const pending = ws.applications.filter((a) => a.status === "sent").slice(0, 3);
+  const pending = ws.activity.filter((a) => a.status === "sent").slice(0, 3);
   return pending.map((a) => {
     const c = ws.getCasting(a.castingSlug);
     return {
@@ -143,7 +143,7 @@ function castingActions(ws: ReturnType<typeof useWorkspace>): ActionItem[] {
 }
 
 function agentActions(ws: ReturnType<typeof useWorkspace>): ActionItem[] {
-  const sent = ws.myApplications.filter((a) => a.status === "sent").slice(0, 2);
+  const sent = ws.activity.filter((a) => a.status === "sent").slice(0, 2);
   const fromApps: ActionItem[] = sent.map((a) => {
     const c = ws.getCasting(a.castingSlug);
     return {

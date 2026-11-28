@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureDemoUser, findUserByLogin } from "@/lib/accounts";
+import { serverErrorResponse } from "@/lib/api-error";
 import { DEMO_LOGIN, setSessionCookie, toSessionUser } from "@/lib/auth";
 import { demoLoginEnabled } from "@/lib/env";
 
@@ -15,10 +16,9 @@ export async function POST() {
       return NextResponse.json({ error: "Не удалось создать демо" }, { status: 500 });
     }
     const user = toSessionUser(row);
-    await setSessionCookie(user);
+    await setSessionCookie(user, row.tokenVersion);
     return NextResponse.json({ user });
   } catch (err) {
-    console.error("demo login failed", err);
-    return NextResponse.json({ error: "Ошибка демо-входа" }, { status: 500 });
+    return serverErrorResponse(err, { route: "POST /api/auth/demo", message: "Ошибка демо-входа" });
   }
 }

@@ -9,9 +9,10 @@ export async function GET() {
   if (!isAdmin(me)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const users = await listUsersForAdmin();
   return NextResponse.json({
-    users: users.map((row) => ({
+    users: users.map(({ emailVerifiedAt, createdAt, ...row }) => ({
       ...row,
-      createdAt: row.createdAt.toISOString(),
+      createdAt: createdAt.toISOString(),
+      emailVerified: Boolean(emailVerifiedAt),
     })),
   });
 }

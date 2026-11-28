@@ -8,7 +8,8 @@ import type { Credit, KvPair, Schedule, Showreel } from "@/lib/person-card";
 import type { ProfilePatch, ProfilePhoto } from "@/lib/workspace";
 import { useWorkspace } from "./useWorkspace";
 import { MonthCalendar } from "./MonthCalendar";
-import { FileDropzone, FileStoreRow, fileExt, persistFiles } from "./FileDropzone";
+import { FileDropzone, FileStoreRow, fileExt, persistFiles, persistVideo } from "./FileDropzone";
+import { MediaImage } from "./MediaImage";
 
 export type ProfileEditTab =
   | "about"
@@ -402,7 +403,7 @@ export function ProfileEditModal({
             {tab === "showreel" ? (
               <div className="kadr-form">
                 {showreel.poster ? (
-                  <img className="kadr-settings-poster" src={showreel.poster} alt="" />
+                  <MediaImage className="kadr-settings-poster" src={showreel.poster} sizes="(max-width: 640px) 100vw, 560px" alt="" />
                 ) : null}
                 <FileDropzone
                   maxBytes={200 * 1024 * 1024}
@@ -412,12 +413,22 @@ export function ProfileEditModal({
                   onError={flash}
                   onFiles={(files) => {
                     for (const file of files) {
-                      const isVideo = file.type.startsWith("video/");
-                      void persistFiles([file], isVideo ? "video" : "photo", flash).then(([done]) => {
-                        if (!done) return;
-                        setShowreel((prev) =>
-                          isVideo ? { ...prev, href: done.url, title: prev.title || file.name } : { ...prev, poster: done.url },
+                      if (file.type.startsWith("video/")) {
+                        void persistVideo(file).then(
+                          (done) =>
+                            setShowreel((prev) => ({
+                              ...prev,
+                              href: done.url,
+                              title: prev.title || file.name,
+                              poster: prev.poster || done.posterUrl,
+                              duration: prev.duration || done.duration,
+                            })),
+                          (err: Error) => flash(err.message),
                         );
+                        continue;
+                      }
+                      void persistFiles([file], "photo", flash).then(([done]) => {
+                        if (done) setShowreel((prev) => ({ ...prev, poster: done.url }));
                       });
                     }
                   }}
@@ -480,7 +491,7 @@ export function ProfileEditModal({
                 <div className="kadr-settings-photos">
                   {photos.map((photo) => (
                     <div key={photo.id} className="kadr-settings-photo">
-                      <img src={photo.url} alt="" />
+                      <MediaImage src={photo.url} variant="thumb" sizes="120px" alt="" />
                       <button
                         type="button"
                         className="proj-settings-remove"

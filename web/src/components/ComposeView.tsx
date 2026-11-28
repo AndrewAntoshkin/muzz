@@ -6,8 +6,9 @@ import { todayMsk } from "@/lib/deadline";
 import type { FaceCard } from "@/lib/people";
 import { fetchFaces } from "@/lib/people-query";
 import { parseKvLines, parsePartners, PROJECT_STATUSES } from "@/lib/productions";
-import { profileSlug, withRole, type RoleId } from "@/lib/roles";
+import { withRole, type RoleId } from "@/lib/roles";
 import { useWorkspace } from "./useWorkspace";
+import { useCastingList, useProjectList } from "./workspace-store";
 
 const COMPOSE_BY_ROLE: Record<RoleId, string[]> = {
   actor: ["post"],
@@ -346,8 +347,8 @@ function CastingForm({
   presetProject: string;
   onDone: (slug: string) => void;
 }) {
-  const { addCasting, projectsForCd, me } = useWorkspace();
-  const mine = projectsForCd(me.slug);
+  const { addCasting } = useWorkspace();
+  const mine = useProjectList({ owner: "me", limit: 100 }).items;
   // Выбор проекта считаем из данных, а не копируем в state при первом рендере: после обновления страницы
   // проекты приходят позже, и закешированное пустое значение раньше блокировало отправку формы.
   const [pickedProject, setPickedProject] = useState("");
@@ -452,8 +453,9 @@ function ProposeForm({
   presetCasting: string;
   onDone: () => void;
 }) {
-  const { proposeActor, castings, getProject, flash, shortlist } = useWorkspace();
-  const open = useMemo(() => castings.filter((c) => c.status !== "closed"), [castings]);
+  const { proposeActor, getProject, flash, shortlist } = useWorkspace();
+  const castingList = useCastingList({ open: true, limit: 100 });
+  const open = useMemo(() => castingList.items.filter((c) => c.status !== "closed"), [castingList.items]);
   const [pickedCasting, setPickedCasting] = useState(presetCasting);
   const castingSlug = open.some((c) => c.slug === pickedCasting) ? pickedCasting : (open[0]?.slug ?? "");
   const [actorSlug, setActorSlug] = useState("");

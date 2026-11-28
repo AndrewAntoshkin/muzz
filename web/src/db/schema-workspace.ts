@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -11,7 +13,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AppTape, ProfilePatch } from "../lib/workspace";
+import type { AppTape, FollowKind, ProfilePatch } from "../lib/workspace";
 import type { CastingStatus } from "../lib/productions";
 
 /**
@@ -44,9 +46,10 @@ export const projects = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
+  // Поисковый trigram-индекс по выражению живёт только в миграции 0008 (как и у people в 0007).
   (t) => [
-    index("projects_owner_idx").on(t.ownerSlug),
-    index("projects_visible_idx").on(t.isDemo, t.archivedAt, t.createdAt),
+    index("projects_feed_idx").on(t.isDemo, t.createdAt.desc(), t.id.desc()).where(sql`${t.archivedAt} IS NULL`),
+    index("projects_owner_feed_idx").on(t.ownerSlug, t.createdAt.desc(), t.id.desc()).where(sql`${t.archivedAt} IS NULL`),
   ],
 );
 
@@ -78,9 +81,9 @@ export const castings = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index("castings_owner_idx").on(t.ownerSlug),
     index("castings_project_idx").on(t.projectId),
-    index("castings_visible_idx").on(t.isDemo, t.archivedAt, t.status, t.createdAt),
+    index("castings_feed_idx").on(t.isDemo, t.createdAt.desc(), t.id.desc()).where(sql`${t.archivedAt} IS NULL`),
+    index("castings_owner_feed_idx").on(t.ownerSlug, t.createdAt.desc(), t.id.desc()).where(sql`${t.archivedAt} IS NULL`),
   ],
 );
 
@@ -106,8 +109,9 @@ export const applications = pgTable(
   },
   (t) => [
     uniqueIndex("applications_unique_idx").on(t.castingId, t.actorSlug, t.source),
-    index("applications_actor_idx").on(t.actorSlug),
-    index("applications_submitter_idx").on(t.submittedBySlug),
+    index("applications_actor_feed_idx").on(t.actorSlug, t.createdAt.desc(), t.id.desc()),
+    index("applications_submitter_feed_idx").on(t.submittedBySlug, t.createdAt.desc(), t.id.desc()),
+    index("applications_casting_feed_idx").on(t.castingId, t.createdAt.desc(), t.id.desc()),
   ],
 );
 
@@ -165,16 +169,44 @@ export const feedPosts = pgTable(
     isDemo: boolean("is_demo").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("feed_posts_created_idx").on(t.isDemo, t.createdAt)],
+  (t) => [
+    index("feed_posts_feed_idx").on(t.isDemo, t.createdAt.desc(), t.id.desc()),
+    index("feed_posts_author_idx").on(t.authorSlug, t.isDemo, t.createdAt.desc(), t.id.desc()),
+  ],
 );
 
-export const actorPulses = pgTable("actor_pulses", {
-  personSlug: text("person_slug").primaryKey(),
-  text: text("text").notNull().default(""),
-  availability: text("availability").notNull().default("open"),
-  isDemo: boolean("is_demo").notNull().default(false),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+/**
+ * Подписки: на человека (slug в people, любая профессия) или на агентство (id в agencies).
+ * Лента подписчика — свои посты + посты людей, на которых он подписан, + посты людей из агентств, на которые он подписан.
+ */
+export const follows = pgTable(
+  "follows",
+  {
+    followerSlug: text("follower_slug").notNull(),
+    targetKind: text("target_kind").$type<FollowKind>().notNull(),
+    targetId: text("target_id").notNull(),
+    isDemo: boolean("is_demo").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.followerSlug, t.targetKind, t.targetId] }),
+    check("follows_kind_check", sql`${t.targetKind} IN ('person', 'agency')`),
+    index("follows_target_idx").on(t.targetKind, t.targetId, t.isDemo),
+    index("follows_follower_recent_idx").on(t.followerSlug, t.createdAt.desc()),
+  ],
+);
+
+export const actorPulses = pgTable(
+  "actor_pulses",
+  {
+    personSlug: text("person_slug").primaryKey(),
+    text: text("text").notNull().default(""),
+    availability: text("availability").notNull().default("open"),
+    isDemo: boolean("is_demo").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("actor_pulses_recent_idx").on(t.isDemo, t.updatedAt.desc())],
+);
 
 export const savedItems = pgTable(
   "saved_items",

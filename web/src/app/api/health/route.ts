@@ -1,17 +1,42 @@
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db } from "@/db";
+import { log } from "@/lib/observability/log";
+import { storageConfigured } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
-/** Для аптайм-мониторинга: отвечает, жива ли база. Без деталей наружу. */
-export async function GET() {
+const DB_TIMEOUT_MS = 5000;
+
+async function checkDatabase() {
   const startedAt = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`database did not respond in ${DB_TIMEOUT_MS} ms`)), DB_TIMEOUT_MS);
+  });
   try {
-    await db.execute(sql`select 1`);
-    return NextResponse.json({ ok: true, db: "up", ms: Date.now() - startedAt });
+    // Модуль базы импортируем здесь: без DATABASE_URL он бросает ошибку уже при загрузке.
+    const ping = import("@/db").then(({ db }) => db.execute(sql`select 1`));
+    await Promise.race([ping, timeout]);
+    return { status: "ok" as const, latencyMs: Date.now() - startedAt };
   } catch (err) {
-    console.error("health: db down", err);
-    return NextResponse.json({ ok: false, db: "down" }, { status: 503 });
+    log.warn("health check: database unavailable", { err });
+    return { status: "down" as const };
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/**
+ * Для внешнего аптайм-мониторинга. 200 — приложение работает (`degraded`: не настроено
+ * файловое хранилище, загрузки не пройдут), 503 — нет связи с базой. Причины сбоя
+ * пишутся в лог, наружу не отдаются.
+ */
+export async function GET() {
+  const database = await checkDatabase();
+  const storage = { status: storageConfigured() ? ("ok" as const) : ("misconfigured" as const) };
+  const status = database.status === "down" ? "down" : storage.status === "ok" ? "ok" : "degraded";
+  return NextResponse.json(
+    { status, ok: status !== "down", checks: { database, storage } },
+    { status: status === "down" ? 503 : 200, headers: { "Cache-Control": "no-store" } },
+  );
 }

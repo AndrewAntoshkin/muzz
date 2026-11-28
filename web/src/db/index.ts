@@ -18,7 +18,7 @@ const globalForDb = globalThis as unknown as {
 
 function getClient() {
   if (!globalForDb.pg) {
-    globalForDb.pg = postgres(requireUrl(), { prepare: false, max: 1 });
+    globalForDb.pg = postgres(requireUrl(), { prepare: false, max: Number(process.env.DB_POOL_MAX) || 5 });
   }
   return globalForDb.pg;
 }

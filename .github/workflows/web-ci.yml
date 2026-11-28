@@ -39,6 +39,7 @@ jobs:
         env:
           DATABASE_URL: postgres://kadr:kadr@localhost:5432/kadr
           AUTH_SECRET: ci-only-secret-not-used-in-production
+      - run: npm run test:observability
       # В коде есть старые ошибки lint (react-hooks) — пока не блокируем, но видим в отчёте.
       - run: npm run lint
         continue-on-error: true

@@ -1,22 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { CatalogFilterBar, CatalogSearchField } from "@/components/CatalogFilterBar";
 import { CoverBadge, statusKind } from "@/components/CatalogTiles";
 import { FacesCatalog } from "@/components/FacesCatalog";
+import { LoadMore } from "@/components/LoadMore";
 import { UnifiedSearch } from "@/components/UnifiedSearch";
 import { IconCheck, IconFilm, IconPin, IconProject } from "@/components/icons";
 import { useDemoRole } from "@/components/useDemoRole";
 import { useWorkspace } from "@/components/useWorkspace";
+import { useCastingList, useDebounced, useProjectList } from "@/components/workspace-store";
 import {
   ACTOR_PROFESSION_FILTERS,
   CITY_FILTERS,
   FORMAT_FILTERS,
   PLATFORM_FILTERS,
-  matchesCity,
-  matchesPlatform,
-  projectFormats,
   ruCount,
   ruPlural,
 } from "@/lib/labels";
@@ -25,19 +24,6 @@ import type { Casting, Project } from "@/lib/productions";
 import { withRole } from "@/lib/roles";
 
 type Tab = "all" | "projects" | "castings";
-
-function matchesQuery(hay: string, query: string) {
-  if (!query) return true;
-  return hay.toLowerCase().includes(query);
-}
-
-function projectHay(p: Project) {
-  return `${p.title} ${p.studio} ${p.platform} ${p.kind} ${p.status} ${p.city} ${p.logline}`;
-}
-
-function castingHay(c: Casting, project: Project | null) {
-  return `${c.title} ${c.roleLabel} ${c.text} ${c.meta} ${c.cdName} ${project?.title ?? ""} ${project?.studio ?? ""} ${project?.platform ?? ""}`;
-}
 
 export function SearchSwitch({
   people,
@@ -78,7 +64,7 @@ export function SearchSwitch({
 
 export function ProductionSearch() {
   const { role } = useDemoRole();
-  const { projects, castings, getProject, castingsForProject, responseCount } = useWorkspace();
+  const { getProject, castingsForProject, responseCount } = useWorkspace();
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [format, setFormat] = useState("");
@@ -86,38 +72,24 @@ export function ProductionSearch() {
   const [platform, setPlatform] = useState("");
   const [urgentOnly, setUrgentOnly] = useState(false);
 
-  const query = q.trim().toLowerCase();
-
-  const matchedProjects = useMemo(
-    () =>
-      projects.filter((p) => {
-        if (format && !projectFormats(p.kind).includes(format)) return false;
-        if (!matchesCity(p.city, city)) return false;
-        if (!matchesPlatform(p.platform, platform)) return false;
-        if (urgentOnly && !castingsForProject(p.slug).some((c) => c.urgent)) return false;
-        return matchesQuery(projectHay(p), query);
-      }),
-    [query, projects, format, city, platform, urgentOnly, castingsForProject],
+  const query = useDebounced(q.trim(), 300);
+  const projectList = useProjectList(
+    { q: query, format, city, platform, limit: tab === "all" ? 6 : 24 },
+    { enabled: tab !== "castings" && !urgentOnly },
   );
-  const matchedCastings = useMemo(
-    () =>
-      castings.filter((c) => {
-        const project = getProject(c.projectSlug);
-        if (format && project && !projectFormats(project.kind).includes(format)) return false;
-        if (!matchesCity(`${c.meta} ${project?.city ?? ""}`, city)) return false;
-        if (platform && !(matchesPlatform(project?.platform ?? "", platform) || matchesPlatform(c.meta, platform))) {
-          return false;
-        }
-        if (urgentOnly && !c.urgent) return false;
-        return matchesQuery(castingHay(c, project), query);
-      }),
-    [query, castings, getProject, format, city, platform, urgentOnly],
+  const castingList = useCastingList(
+    { q: query, format, city, platform, urgent: urgentOnly, open: true, limit: tab === "all" ? 6 : 24 },
+    { enabled: tab !== "projects" },
   );
+  const matchedProjects = projectList.items;
+  const matchedCastings = castingList.items;
+  const projectTotal = projectList.total ?? matchedProjects.length;
+  const castingTotal = castingList.total ?? matchedCastings.length;
 
-  const visibleProjects = tab === "castings" ? [] : matchedProjects;
+  const visibleProjects = tab === "castings" || urgentOnly ? [] : matchedProjects;
   const visibleCastings = tab === "projects" ? [] : matchedCastings;
-  const empty = visibleProjects.length + visibleCastings.length === 0;
-  const total = visibleProjects.length + visibleCastings.length;
+  const empty = visibleProjects.length + visibleCastings.length === 0 && !projectList.loading && !castingList.loading;
+  const total = (tab === "castings" || urgentOnly ? 0 : projectTotal) + (tab === "projects" ? 0 : castingTotal);
 
   function reset() {
     setQ("");
@@ -134,15 +106,15 @@ export function ProductionSearch() {
 
       <div className="catalog-stats" aria-label="Сводка">
         <div className="catalog-stat">
-          <strong>{matchedProjects.length}</strong>
-          <span>{ruPlural(matchedProjects.length, "проект", "проекта", "проектов")}</span>
+          <strong>{projectTotal}</strong>
+          <span>{ruPlural(projectTotal, "проект", "проекта", "проектов")}</span>
           <em>в производстве</em>
         </div>
         <div className="catalog-stat">
-          <strong>{matchedCastings.length}</strong>
+          <strong>{castingTotal}</strong>
           <span>
             {ruPlural(
-              matchedCastings.length,
+              castingTotal,
               "открытый кастинг",
               "открытых кастинга",
               "открытых кастингов",
@@ -231,6 +203,8 @@ export function ProductionSearch() {
               <CastingCard key={c.slug} casting={c} role={role} project={getProject(c.projectSlug)} responses={responseCount(c)} />
             ))}
           </div>
+          {tab === "projects" ? <LoadMore list={projectList} /> : null}
+          {tab === "castings" ? <LoadMore list={castingList} /> : null}
         </div>
       )}
     </div>

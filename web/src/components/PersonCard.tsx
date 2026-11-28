@@ -5,8 +5,12 @@ import type { FaceCard } from "@/lib/people";
 import { assetSrc, initialsOf } from "@/lib/labels";
 import { PLAN_META, parsePlan, personIsStudent, visiblePlan } from "@/lib/plans";
 import { profileSlug, withRole } from "@/lib/roles";
+import { MediaImage } from "./MediaImage";
 import { useDemoRole } from "./useDemoRole";
 import { useWorkspace } from "./useWorkspace";
+
+/** Колонки .faces-grid--5 в globals.css: 5 → 4 → 3 (≤1024px) → 2 (≤640px). */
+const CARD_SIZES = "(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 240px";
 
 export function PersonCard({
   person,
@@ -46,7 +50,7 @@ export function PersonCard({
       >
         <span className={`person-card__media plan-ring plan-ring--${plan}`}>
           {src ? (
-            <img src={src} alt="" loading="lazy" />
+            <MediaImage src={src} sizes={CARD_SIZES} alt="" loading="lazy" />
           ) : (
             <span className="person-card__ava" style={{ background: person.bg || "#5C4A45" }}>
               {initials}

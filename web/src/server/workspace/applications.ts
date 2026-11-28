@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import type { AppStatus, Application, AppTape } from "@/lib/workspace";
+import { notifyApplication } from "@/server/notifications/workspace";
 import { badRequest, conflict, forbidden, notFound } from "./http";
 import { T, cleanJson, isUniqueViolation, lookupPeople, newId, requirePerson, requireRole, visibleCasting } from "./common";
 import { effectiveCastingStatus, rowToApplication } from "./mappers";
@@ -68,6 +69,7 @@ export async function applyToCasting(v: Viewer, body: Record<string, unknown>) {
       tape,
       isDemo: v.demo,
     });
+    notifyApplication(v, id, "created");
     return { application: await dto(id) };
   } catch (err) {
     if (isUniqueViolation(err)) throw conflict("Вы уже откликнулись на этот кастинг");
@@ -95,6 +97,7 @@ export async function proposeActor(v: Viewer, body: Record<string, unknown>) {
       status: "sent",
       isDemo: v.demo,
     });
+    notifyApplication(v, id, "created");
     return { application: await dto(id) };
   } catch (err) {
     if (isUniqueViolation(err)) throw conflict("Этого актёра уже предлагали на роль");
@@ -142,6 +145,7 @@ export async function inviteActor(v: Viewer, body: Record<string, unknown>) {
       isDemo: v.demo,
     });
   }
+  notifyApplication(v, id, "status");
   return { application: await dto(id), created, notified: await hasAccount(actorSlug) };
 }
 
@@ -157,6 +161,7 @@ export async function setApplicationStatus(v: Viewer, id: string, body: Record<s
   if (row.ownerSlug !== v.slug) throw forbidden("Менять статус может только владелец кастинга");
 
   await db.update(T.applications).set({ status, updatedAt: new Date() }).where(eq(T.applications.id, id));
+  if (status !== row.app.status) notifyApplication(v, id, "status");
   return { application: await dto(id), notified: await hasAccount(row.app.actorSlug) };
 }
 

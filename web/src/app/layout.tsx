@@ -4,6 +4,7 @@ import { Inter, Playfair_Display } from "next/font/google";
 import { AppFrame } from "@/components/AppFrame";
 import { AuthProvider } from "@/components/AuthProvider";
 import { PwaRegister } from "@/components/PwaRegister";
+import { SentryUser } from "@/components/SentryUser";
 import "./globals.css";
 import "./polish.css";
 
@@ -51,7 +52,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ru" className={`${inter.variable} ${playfair.variable}`} suppressHydrationWarning>
       <head>
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={<div className="auth-boot">Загрузка…</div>}>
           <AuthProvider>
             <PwaRegister />
+            <SentryUser />
             <AppFrame>{children}</AppFrame>
           </AuthProvider>
         </Suspense>

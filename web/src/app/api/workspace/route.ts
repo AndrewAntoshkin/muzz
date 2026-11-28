@@ -1,9 +1,10 @@
 import { respond } from "@/server/workspace/http";
-import { buildSnapshot } from "@/server/workspace/snapshot";
+import { buildSession } from "@/server/workspace/snapshot";
 import { requireViewer } from "@/server/workspace/viewer";
 
 export const dynamic = "force-dynamic";
 
+/** Ограниченный снимок «моего» пространства; каталог, отклики и лента — постранично в соседних маршрутах. */
 export async function GET(req: Request) {
-  return respond(async () => buildSnapshot(await requireViewer(req)));
+  return respond(async () => buildSession(await requireViewer(req)));
 }

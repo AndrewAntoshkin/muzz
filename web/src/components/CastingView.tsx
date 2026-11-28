@@ -6,8 +6,9 @@ import { withRole, type RoleId } from "@/lib/roles";
 import { timelineClass, type ProjectTeamMember, type TimelineItem } from "@/lib/productions";
 import { decodeSlug } from "@/lib/workspace";
 import { IconBolt } from "./icons";
-import { FileDropzone, FileStoreRow, fileExt, fileKindLabel, persistFileUrl } from "./FileDropzone";
+import { FileDropzone, FileStoreRow, fileExt, fileKindLabel, persistVideo } from "./FileDropzone";
 import { useWorkspace } from "./useWorkspace";
+import { useCastingDetail } from "./workspace-store";
 import { RehearsalStudio } from "./RehearsalStudio";
 import { openPlanModal, parsePlan, rehearsalCap } from "@/lib/plans";
 import { rehearsalLeft, rehearsalsUsed } from "@/lib/rehearsal";
@@ -114,16 +115,21 @@ export function CastingView({ slug }: { slug: string }) {
     saved,
     flash,
     responseCount,
-    applications,
+    applicationsForCasting,
     settings,
     bumpRehearsal,
   } = ws;
-  const casting = ws.getCasting(decodeSlug(slug));
-  const project = casting ? ws.getProject(casting.projectSlug) : null;
-  const [tapeFile, setTapeFile] = useState<{ name: string; kind: string; href?: string } | null>(null);
+  const { casting, project, status } = useCastingDetail(decodeSlug(slug));
+  const [tapeFile, setTapeFile] = useState<{
+    name: string;
+    kind: string;
+    href?: string;
+    poster?: string;
+    duration?: string;
+  } | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
 
-  if (!ready) {
+  if (!ready || status === "loading") {
     return (
       <div className="page-scroll detail-page">
         <p className="catalog-page__lead catalog-page__lead--solo">Загрузка…</p>
@@ -133,7 +139,7 @@ export function CastingView({ slug }: { slug: string }) {
   if (!casting) {
     return (
       <div className="page-scroll">
-        <p className="page-type">Кастинг не найден</p>
+        <p className="page-type">{status === "error" ? "Не удалось загрузить кастинг — обновите страницу" : "Кастинг не найден"}</p>
       </div>
     );
   }
@@ -148,23 +154,29 @@ export function CastingView({ slug }: { slug: string }) {
   const platform = project?.platform;
   const crumb = ["Кастинг", kind, platform].filter(Boolean).join(" · ");
   const timeline = casting.timeline?.length ? casting.timeline : fallbackTimeline(deadlineLabel, n);
-  const liveApps = applications.filter((a) => a.castingSlug === casting.slug);
+  const liveApps = applicationsForCasting(casting.slug);
   const team = project?.team?.filter((m) => m.name && !/актёр|актриса/i.test(m.role)) ?? [];
   const plan = parsePlan(settings.plan);
   const used = rehearsalsUsed(settings);
   const cap = rehearsalCap(plan);
   const left = rehearsalLeft(plan, used);
   const height = kvValue(VZMETNEV_CARD.params, "Рост") || "180 см";
-  const myApp = applications.find((a) => a.castingSlug === casting.slug && a.source === "actor");
+  const myApp = liveApps.find((a) => a.source === "actor" && a.actorSlug === ws.me.slug);
   const tapeHref = tapeFile?.href || myApp?.tape?.href;
   const tapeName = tapeFile?.name || myApp?.tape?.title || "Самопроба";
   const tapeKind = tapeFile?.kind || "видео";
 
   async function keepTape(file: File) {
     try {
-      const href = await persistFileUrl(file, "selftape");
-      setTapeFile({ name: file.name, kind: fileExt(file.name) || "видео", href });
-      return href;
+      const tape = await persistVideo(file, "selftape");
+      setTapeFile({
+        name: file.name,
+        kind: fileExt(file.name) || "видео",
+        href: tape.url,
+        poster: tape.posterUrl,
+        duration: tape.duration,
+      });
+      return tape;
     } catch (err) {
       flash(err instanceof Error ? err.message : "Не удалось сохранить самопробу");
       throw err;
@@ -415,7 +427,8 @@ export function CastingView({ slug }: { slug: string }) {
                         if (!tapeFile) return;
                         void applyToCasting(casting.slug, "selftape", {
                           title: tapeFile.name,
-                          poster: "",
+                          poster: tapeFile.poster ?? "",
+                          duration: tapeFile.duration || undefined,
                           href: tapeFile.href,
                         });
                       }}
@@ -587,12 +600,12 @@ export function CastingView({ slug }: { slug: string }) {
           onTake={bumpRehearsal}
           onSend={async (file, duration) => {
             flash("Сохраняю самопробу…");
-            const href = await keepTape(file);
+            const tape = await keepTape(file);
             applyToCasting(casting.slug, "selftape", {
               title: file.name,
-              poster: "",
-              duration,
-              href,
+              poster: tape.posterUrl,
+              duration: duration || tape.duration || undefined,
+              href: tape.url,
             });
             setStudioOpen(false);
           }}

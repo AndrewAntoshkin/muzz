@@ -8,6 +8,7 @@ import { withRole } from "@/lib/roles";
 import { decodeSlug } from "@/lib/workspace";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useWorkspace } from "./useWorkspace";
+import { useProjectDetail } from "./workspace-store";
 
 const CARD_W = 390;
 const CARD_H = 203;
@@ -62,11 +63,10 @@ export function ProjectBoard({
     clearPins,
     updatePin,
     updateRoleLayout,
-    getProject,
     castingsForProject,
   } = useWorkspace();
   const projectSlug = decodeSlug(slug);
-  const project = getProject(projectSlug);
+  const { project, status } = useProjectDetail(projectSlug);
   const castings = castingsForProject(projectSlug);
   const pins = useMemo(
     () => boards.filter((p) => p.projectSlug === projectSlug),
@@ -322,7 +322,7 @@ export function ProjectBoard({
     };
   }, [onClose, picker, menu]);
 
-  if (!ready) {
+  if (!ready || status === "loading") {
     return <div className="project-board"><p className="project-board__empty">Загрузка…</p></div>;
   }
   if (!project) {

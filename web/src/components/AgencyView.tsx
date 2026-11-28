@@ -1,10 +1,12 @@
 "use client";
 
+import { FollowButton } from "./FollowButton";
 import Link from "next/link";
 import type { AgencyPage } from "@/lib/agencies";
 import type { FaceCard } from "@/lib/people";
 import { assetSrc, initialsOf } from "@/lib/labels";
 import { profileSlug, withRole } from "@/lib/roles";
+import { MediaImage } from "./MediaImage";
 import { PersonCard } from "./PersonCard";
 import { useAuth } from "./AuthProvider";
 import { WriteButton } from "./ProfileViewerActions";
@@ -43,6 +45,7 @@ export function AgencyView({
             {rosterCount ? ` · ${rosterCount} в ростере` : ""}
           </p>
           <p className="agency-about">{agency.about}</p>
+          {isOwnAgency ? null : <FollowButton kind="agency" id={agency.id} showCount />}
         </div>
       </section>
 
@@ -65,7 +68,7 @@ export function AgencyView({
               <div className="agency-agent-row">
                 <Link href={withRole(`/people/${agent.slug}`, role)} className="agency-agent">
                   {agentSrc ? (
-                    <img src={agentSrc} alt="" />
+                    <MediaImage src={agentSrc} sizes="56px" alt="" />
                   ) : (
                     <span className="agency-agent__ava">{agentInitials}</span>
                   )}

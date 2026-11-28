@@ -1,11 +1,12 @@
 import { createWriteStream } from "node:fs";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { put } from "@vercel/blob";
+import { head, put } from "@vercel/blob";
 import {
   CreateBucketCommand,
+  GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   PutBucketCorsCommand,
@@ -134,27 +135,32 @@ export async function ensureS3Bucket() {
   } catch {
     await client.send(new CreateBucketCommand({ Bucket }));
   }
-  await client.send(
-    new PutBucketCorsCommand({
-      Bucket,
-      CORSConfiguration: {
-        CORSRules: [
-          {
-            AllowedHeaders: ["*"],
-            AllowedMethods: ["GET", "PUT", "HEAD"],
-            AllowedOrigins: [
-              "http://localhost:3000",
-              "http://localhost:3001",
-              "http://127.0.0.1:3000",
-              "http://127.0.0.1:3001",
-            ],
-            ExposeHeaders: ["ETag", "Accept-Ranges", "Content-Length"],
-            MaxAgeSeconds: 3600,
-          },
-        ],
-      },
-    }),
-  );
+  try {
+    await client.send(
+      new PutBucketCorsCommand({
+        Bucket,
+        CORSConfiguration: {
+          CORSRules: [
+            {
+              AllowedHeaders: ["*"],
+              AllowedMethods: ["GET", "PUT", "HEAD"],
+              AllowedOrigins: [
+                "http://localhost:3000",
+                "http://localhost:3001",
+                "http://127.0.0.1:3000",
+                "http://127.0.0.1:3001",
+              ],
+              ExposeHeaders: ["ETag", "Accept-Ranges", "Content-Length"],
+              MaxAgeSeconds: 3600,
+            },
+          ],
+        },
+      }),
+    );
+  } catch (err) {
+    // MinIO не реализует CORS на уровне бакета (и по умолчанию пускает любой Origin).
+    if ((err as { name?: string }).name !== "NotImplemented") throw err;
+  }
   await client.send(
     new PutBucketPolicyCommand({
       Bucket,
@@ -245,4 +251,125 @@ export async function readLocalFile(storageKey: string) {
   const path = localFilePath(storageKey);
   const info = await stat(path);
   return { path, size: info.size };
+}
+
+/**
+ * Публичные неизменяемые объекты (сжатые варианты фото). Новое содержимое всегда получает
+ * новый ключ, поэтому браузер и CDN держат объект год без перепроверки.
+ */
+export const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+const IMMUTABLE_MAX_AGE_SEC = 31_536_000;
+
+/** Локальный драйвер раздаёт публичные объекты через app/media/[...path]/route.ts. */
+export const LOCAL_PUBLIC_PREFIX = "/media";
+
+/** База публичных ссылок. У Blob адрес стора известен только из ответа put/head. */
+export function publicObjectBase(): string | null {
+  const driver = storageDriver();
+  if (driver === "s3") return s3PublicBase();
+  if (driver === "local") return LOCAL_PUBLIC_PREFIX;
+  return null;
+}
+
+export async function putPublicObject(storageKey: string, body: Buffer, contentType: string): Promise<string> {
+  const driver = storageDriver();
+  if (driver === "blob") {
+    const blob = await put(storageKey, body, {
+      access: "public",
+      contentType,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      cacheControlMaxAge: IMMUTABLE_MAX_AGE_SEC,
+      token: process.env.BLOB_READ_WRITE_TOKEN,
+    });
+    return blob.url;
+  }
+  if (driver === "s3") {
+    await s3Client().send(
+      new PutObjectCommand({
+        Bucket: s3Bucket(),
+        Key: storageKey,
+        Body: body,
+        ContentType: contentType,
+        CacheControl: IMMUTABLE_CACHE_CONTROL,
+      }),
+    );
+    return `${s3PublicBase()}/${storageKey}`;
+  }
+  if (driver === "local") {
+    const dest = localFilePath(storageKey);
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, body);
+    return `${LOCAL_PUBLIC_PREFIX}/${storageKey}`;
+  }
+  throw new Error("STORAGE_UNAVAILABLE");
+}
+
+function isNotFound(err: unknown) {
+  const e = err as { name?: string; code?: string; $metadata?: { httpStatusCode?: number } } | null;
+  return (
+    e?.name === "NotFound" ||
+    e?.name === "NoSuchKey" ||
+    e?.name === "BlobNotFoundError" ||
+    e?.code === "ENOENT" ||
+    e?.$metadata?.httpStatusCode === 404
+  );
+}
+
+/** Ссылка на уже загруженный публичный объект или null, если его нет. */
+export async function findPublicObject(storageKey: string): Promise<string | null> {
+  const driver = storageDriver();
+  try {
+    if (driver === "blob") {
+      return (await head(storageKey, { token: process.env.BLOB_READ_WRITE_TOKEN })).url;
+    }
+    if (driver === "s3") {
+      await s3Client().send(new HeadObjectCommand({ Bucket: s3Bucket(), Key: storageKey }));
+      return `${s3PublicBase()}/${storageKey}`;
+    }
+    if (driver === "local") {
+      const info = await stat(localFilePath(storageKey));
+      return info.isFile() ? `${LOCAL_PUBLIC_PREFIX}/${storageKey}` : null;
+    }
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+  return null;
+}
+
+export class ObjectTooLargeError extends Error {
+  constructor() {
+    super("Файл больше заявленного");
+  }
+}
+
+/**
+ * Байты уже загруженного объекта для обработки на сервере. Размер проверяем до чтения:
+ * presigned PUT не ограничивает объём, заявленный при подписи.
+ */
+export async function readStoredObject(storageKey: string, maxBytes: number): Promise<Buffer> {
+  const driver = storageDriver();
+  if (driver === "s3") {
+    const res = await s3Client().send(new GetObjectCommand({ Bucket: s3Bucket(), Key: storageKey }));
+    if (!res.Body) throw new Error("Файл не загружен");
+    if ((res.ContentLength ?? 0) > maxBytes) {
+      (res.Body as unknown as Readable).destroy?.();
+      throw new ObjectTooLargeError();
+    }
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
+  if (driver === "blob") {
+    const meta = await head(storageKey, { token: process.env.BLOB_READ_WRITE_TOKEN });
+    if (meta.size > maxBytes) throw new ObjectTooLargeError();
+    const res = await fetch(meta.url);
+    if (!res.ok) throw new Error(`Файл не загружен (${res.status})`);
+    const body = Buffer.from(await res.arrayBuffer());
+    if (body.length > maxBytes) throw new ObjectTooLargeError();
+    return body;
+  }
+  const path = localFilePath(storageKey);
+  const info = await stat(path);
+  if (info.size > maxBytes) throw new ObjectTooLargeError();
+  return readFile(path);
 }
