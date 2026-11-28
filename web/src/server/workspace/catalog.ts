@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isDeadlinePast } from "@/lib/deadline";
 import { PROJECT_STATUSES, type Casting, type Project } from "@/lib/productions";
+import { notifyProjectFollowers } from "@/server/notifications/workspace";
 import { badRequest, conflict } from "./http";
 import {
   T,
@@ -193,6 +194,7 @@ export async function createCasting(v: Viewer, body: Record<string, unknown>) {
     const slug = await freeSlug("casting", title);
     try {
       await db.insert(T.castings).values({ id: newId("cst"), slug, ...values });
+      notifyProjectFollowers(v, project.id, slug);
       return { casting: await castingDto(slug) };
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
