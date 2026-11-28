@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { registerUser } from "@/lib/accounts";
+import { serverErrorResponse } from "@/lib/api-error";
 import { setSessionCookie } from "@/lib/auth";
 import { verifyCaptcha } from "@/lib/captcha";
 import { registrationEnabled } from "@/lib/env";
@@ -48,12 +49,11 @@ export async function POST(req: Request) {
       password: created.password,
     });
   } catch (err) {
-    console.error("register failed", err);
     const message = err instanceof Error ? err.message : "";
     const known = ["Укажите имя", "Слишком длинное", "Некорректная роль", "Не удалось создать логин"];
     if (known.some((k) => message.startsWith(k))) {
       return NextResponse.json({ error: message }, { status: 400 });
     }
-    return NextResponse.json({ error: "Ошибка регистрации. Попробуйте ещё раз." }, { status: 500 });
+    return serverErrorResponse(err, { route: "POST /api/auth/register", message: "Ошибка регистрации. Попробуйте ещё раз." });
   }
 }
