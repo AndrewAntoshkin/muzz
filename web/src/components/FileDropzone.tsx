@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { formatDuration } from "@/lib/media/video-poster";
 import { uploadUserFile } from "@/lib/upload-client";
 import { IconUpload } from "./icons";
 
@@ -50,9 +51,24 @@ function FileTypeIcon({ tone, ext }: { tone: FileKindTone; ext: string }) {
  */
 export async function persistFileUrl(file: File, kind: "photo" | "video" | "doc" | "selftape" = "doc") {
   try {
-    const stored = await uploadUserFile(file, kind);
-    if (stored.url) return stored.url;
-    throw new Error("Хранилище не вернуло ссылку");
+    const isPhoto = kind === "photo";
+    const stored = await uploadUserFile(file, kind, undefined, { variants: isPhoto });
+    // Фото публикуем сжатым набором вариантов (см. lib/media/variants.ts), оригинал остаётся в files.
+    const url = isPhoto ? stored.imageUrl : stored.url;
+    if (url) return url;
+    throw new Error(isPhoto ? "не получилось обработать изображение — подойдут JPG, PNG, WEBP или AVIF" : "Хранилище не вернуло ссылку");
+  } catch (err) {
+    const reason = err instanceof Error && err.message ? err.message : "неизвестная ошибка";
+    throw new Error(`Не удалось загрузить «${file.name}»: ${reason}`);
+  }
+}
+
+/** Видео + постер из кадра ролика и длительность «1:52», если браузер смог их достать. */
+export async function persistVideo(file: File, kind: "video" | "selftape" = "video") {
+  try {
+    const stored = await uploadUserFile(file, kind, undefined, { poster: true });
+    if (!stored.url) throw new Error("Хранилище не вернуло ссылку");
+    return { url: stored.url, posterUrl: stored.posterUrl ?? "", duration: formatDuration(stored.durationSec) };
   } catch (err) {
     const reason = err instanceof Error && err.message ? err.message : "неизвестная ошибка";
     throw new Error(`Не удалось загрузить «${file.name}»: ${reason}`);

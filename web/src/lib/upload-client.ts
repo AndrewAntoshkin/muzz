@@ -1,5 +1,6 @@
 import { upload } from "@vercel/blob/client";
 import { kindFromMime, parseFileKind, type FileKind } from "@/lib/file-kinds";
+import { captureVideoPoster } from "@/lib/media/video-poster";
 
 export type UploadedFile = {
   id: string;
@@ -8,6 +9,11 @@ export type UploadedFile = {
   mime: string;
   bytes: number;
   kind: FileKind;
+  /** Для фото: сжатый вариант (card.webp). В профиль и каталог пишем его, а не оригинал. */
+  imageUrl?: string;
+  /** Для видео с `{ poster: true }`: постер (тоже набор вариантов) и длительность ролика. */
+  posterUrl?: string;
+  durationSec?: number;
 };
 
 function putWithProgress(url: string, file: File, headers: Record<string, string>, onProgress?: (pct: number) => void) {
@@ -35,12 +41,38 @@ function putWithProgress(url: string, file: File, headers: Record<string, string
   });
 }
 
+/**
+ * `variants` — для фото, которые публикуются (профиль, каталог): сервер вернёт `imageUrl`.
+ * `poster` — для видео: кадр из ролика загружается отдельным фото и приходит как `posterUrl`.
+ */
 export async function uploadUserFile(
   file: File,
   kind?: FileKind,
   onProgress?: (pct: number) => void,
+  options?: { variants?: boolean; poster?: boolean },
 ): Promise<UploadedFile> {
   const resolved = kind || parseFileKind(kindFromMime(file.type, file.name));
+  const isVideo = file.type.startsWith("video/") || /\.(mp4|m4v|mov|webm)$/i.test(file.name);
+  const posterTask = options?.poster && isVideo ? captureVideoPoster(file) : null;
+  const uploaded = await uploadOne(file, resolved, onProgress, options?.variants);
+  const poster = await posterTask;
+  if (!poster) return uploaded;
+  const withDuration = { ...uploaded, durationSec: poster.duration ?? undefined };
+  try {
+    const name = `${file.name.replace(/\.[^.]+$/, "") || "video"}-poster.jpg`;
+    const image = await uploadOne(new File([poster.blob], name, { type: "image/jpeg" }), "photo", undefined, true);
+    return image.imageUrl ? { ...withDuration, posterUrl: image.imageUrl } : withDuration;
+  } catch {
+    return withDuration;
+  }
+}
+
+async function uploadOne(
+  file: File,
+  resolved: FileKind,
+  onProgress?: (pct: number) => void,
+  variants?: boolean,
+): Promise<UploadedFile> {
   const signRes = await fetch("/api/files/sign", {
     method: "POST",
     credentials: "include",
@@ -93,7 +125,7 @@ export async function uploadUserFile(
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: blobUrl || undefined, storageKey: blobPath || undefined }),
+    body: JSON.stringify({ url: blobUrl || undefined, storageKey: blobPath || undefined, variants: variants || undefined }),
   });
   const done = (await doneRes.json()) as { error?: string; file?: UploadedFile };
   if (!doneRes.ok || !done.file) throw new Error(done.error || "Не удалось сохранить файл");

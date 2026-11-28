@@ -6,7 +6,7 @@ import { withRole, type RoleId } from "@/lib/roles";
 import { timelineClass, type ProjectTeamMember, type TimelineItem } from "@/lib/productions";
 import { decodeSlug } from "@/lib/workspace";
 import { IconBolt } from "./icons";
-import { FileDropzone, FileStoreRow, fileExt, fileKindLabel, persistFileUrl } from "./FileDropzone";
+import { FileDropzone, FileStoreRow, fileExt, fileKindLabel, persistVideo } from "./FileDropzone";
 import { useWorkspace } from "./useWorkspace";
 import { RehearsalStudio } from "./RehearsalStudio";
 import { openPlanModal, parsePlan, rehearsalCap } from "@/lib/plans";
@@ -120,7 +120,13 @@ export function CastingView({ slug }: { slug: string }) {
   } = ws;
   const casting = ws.getCasting(decodeSlug(slug));
   const project = casting ? ws.getProject(casting.projectSlug) : null;
-  const [tapeFile, setTapeFile] = useState<{ name: string; kind: string; href?: string } | null>(null);
+  const [tapeFile, setTapeFile] = useState<{
+    name: string;
+    kind: string;
+    href?: string;
+    poster?: string;
+    duration?: string;
+  } | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
 
   if (!ready) {
@@ -162,9 +168,15 @@ export function CastingView({ slug }: { slug: string }) {
 
   async function keepTape(file: File) {
     try {
-      const href = await persistFileUrl(file, "selftape");
-      setTapeFile({ name: file.name, kind: fileExt(file.name) || "видео", href });
-      return href;
+      const tape = await persistVideo(file, "selftape");
+      setTapeFile({
+        name: file.name,
+        kind: fileExt(file.name) || "видео",
+        href: tape.url,
+        poster: tape.posterUrl,
+        duration: tape.duration,
+      });
+      return tape;
     } catch (err) {
       flash(err instanceof Error ? err.message : "Не удалось сохранить самопробу");
       throw err;
@@ -415,7 +427,8 @@ export function CastingView({ slug }: { slug: string }) {
                         if (!tapeFile) return;
                         void applyToCasting(casting.slug, "selftape", {
                           title: tapeFile.name,
-                          poster: "",
+                          poster: tapeFile.poster ?? "",
+                          duration: tapeFile.duration || undefined,
                           href: tapeFile.href,
                         });
                       }}
@@ -586,12 +599,12 @@ export function CastingView({ slug }: { slug: string }) {
           onTake={bumpRehearsal}
           onSend={async (file, duration) => {
             flash("Сохраняю самопробу…");
-            const href = await keepTape(file);
+            const tape = await keepTape(file);
             applyToCasting(casting.slug, "selftape", {
               title: file.name,
-              poster: "",
-              duration,
-              href,
+              poster: tape.posterUrl,
+              duration: duration || tape.duration || undefined,
+              href: tape.url,
             });
             setStudioOpen(false);
           }}
