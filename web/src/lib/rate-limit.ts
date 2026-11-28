@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
+import { reportError } from "@/lib/observability/server";
 
 type Limit = {
   /** Имя корзины, например `login:ip`. */
@@ -41,7 +42,7 @@ export async function hitLimit({ bucket, id, max, windowSec }: Limit) {
     }
     return { ok: true as const };
   } catch (err) {
-    console.error("rate-limit failed open", err);
+    reportError(err, { msg: "rate limit check failed, request allowed", level: "warning", tags: { bucket } });
     return { ok: true as const };
   }
 }

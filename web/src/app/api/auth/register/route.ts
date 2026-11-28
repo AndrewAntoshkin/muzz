@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { registerUser } from "@/lib/accounts";
+import { serverErrorResponse } from "@/lib/api-error";
 import { sendInitialVerification } from "@/lib/account-security";
 import { publicAppUrl } from "@/lib/app-url";
 import { setSessionCookie } from "@/lib/auth";
@@ -69,7 +70,6 @@ export async function POST(req: Request) {
     if (known.some((k) => message.startsWith(k))) {
       return NextResponse.json({ error: message }, { status: 400 });
     }
-    console.error("register failed", err);
-    return NextResponse.json({ error: "Ошибка регистрации. Попробуйте ещё раз." }, { status: 500 });
+    return serverErrorResponse(err, { route: "POST /api/auth/register", message: "Ошибка регистрации. Попробуйте ещё раз." });
   }
 }

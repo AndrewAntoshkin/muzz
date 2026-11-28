@@ -95,7 +95,111 @@ Postgres (Neon в проде, Docker локально) — это и есть о
 3. **Админ:** `npm run db:create-admin`, затем проверьте, что `POST /api/auth/demo` отвечает 404.
 4. **Neon:** тариф без scale-to-zero (или `min compute` > 0), достаточный максимум compute, включённый PITR/бэкапы.
 5. **Vercel:** тариф Pro (Hobby запрещает коммерческое использование и имеет жёсткие лимиты), регион функций рядом с регионом Neon.
-6. **Мониторинг:** аптайм-проверка на `GET /api/health`, алерты Vercel/Neon на ошибки и соединения, Sentry (не подключён).
+6. **Мониторинг:** `NEXT_PUBLIC_SENTRY_DSN` (+ `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` для source maps), аптайм-проверка на `GET /api/health`, алерты Sentry/Vercel/Neon — см. «Мониторинг и ошибки» ниже.
 7. **Нагрузочный тест:** `k6 run loadtest/smoke.js` против staging (см. `loadtest/README.md`).
 
 Аварийно закрыть регистрацию: `REGISTRATION_DISABLED=1` и redeploy.
+
+## Мониторинг и ошибки
+
+Всё включается переменными окружения. Без них приложение работает как обычно и ничего никуда не отправляет.
+
+### Переменные
+
+| Переменная | Когда читается | Зачем |
+|---|---|---|
+| `NEXT_PUBLIC_SENTRY_DSN` | сборка + рантайм | DSN проекта Sentry/GlitchTip. Включает SDK в браузере, Node.js и Edge. Встраивается в клиентский бандл при сборке: после изменения нужен redeploy |
+| `SENTRY_DSN` | рантайм | необязательно: отдельный DSN только для сервера |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | сборка + рантайм | имя окружения; по умолчанию `VERCEL_ENV` (`production` / `preview`), иначе `NODE_ENV`. `SENTRY_ENVIRONMENT` переопределяет только сервер |
+| `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | сборка + рантайм | доля трассируемых запросов, `0`–`1`; по умолчанию `0.1` в проде и `1` локально. `SENTRY_TRACES_SAMPLE_RATE` переопределяет только сервер. Ошибки отправляются всегда, без сэмплинга |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | сборка | загрузка source maps. Без них сборка проходит, но стеки из браузера будут по минифицированному коду |
+| `SENTRY_URL` | сборка | адрес self-hosted Sentry или GlitchTip для загрузки source maps |
+| `SENTRY_RELEASE` | сборка | своё имя релиза. По умолчанию — SHA коммита (`VERCEL_GIT_COMMIT_SHA`, `GITHUB_SHA` и т.п., иначе `git rev-parse HEAD`) |
+| `LOG_LEVEL` | рантайм | `debug` / `info` / `warn` / `error`, по умолчанию `info` |
+| `LOG_FORMAT` | рантайм | `json` (по умолчанию в проде) или `pretty` (по умолчанию локально) |
+
+### Sentry
+
+Что отправляется:
+
+- необработанные ошибки страниц, route handlers и proxy — хук `onRequestError` в `src/instrumentation.ts`;
+- 500 из API, которые код ловит сам (`src/lib/api-error.ts`), и сбои rate-limit / Turnstile (как warning);
+- ошибки в браузере (`src/instrumentation-client.ts`) и падение всего интерфейса (`src/app/global-error.tsx`);
+- трассы запросов и переходов с сэмплингом; `/api/health` не трассируется.
+
+Что не отправляется. Пользователь передаётся только как `user.id`: на сервере из cookie сессии, в браузере из `useAuth()`. Имя, логин, email и IP в события не попадают. `src/lib/observability/scrub.ts` перед отправкой вычищает:
+
+- cookie, тела запросов и заголовки вне короткого безопасного списка;
+- значения SQL-параметров (Drizzle пишет их в текст ошибки);
+- пароли, токены и секреты по имени поля, JWT, `Bearer …`, логин и пароль в URL;
+- токены и подписи в query-параметрах, email в любых строках.
+
+Локальные переменные стека не собираются. Отказы API 4xx и обрывы сети в браузере в Sentry не идут: интерфейс показывает их сам.
+
+Release — SHA коммита, его подставляет `withSentryConfig` при сборке. Environment — `production` / `preview` на Vercel. Если SDK включён, при старте сервера в логе появляется `sentry enabled` (с environment и release); если DSN нет — `sentry disabled`.
+
+Подключение на Vercel:
+
+1. Создайте проект Next.js в Sentry (или GlitchTip) и скопируйте DSN.
+2. Vercel → Project → Settings → Environment Variables (Production и Preview): `NEXT_PUBLIC_SENTRY_DSN`. Для source maps добавьте `SENTRY_AUTH_TOKEN` (Organization Auth Token), `SENTRY_ORG` и `SENTRY_PROJECT`. Вместо ручной настройки можно поставить интеграцию Sentry для Vercel: она заводит эти переменные сама.
+3. Redeploy. Source maps загрузятся после `next build` и удалятся из сборки: браузер их не получает. Если загрузка не удалась, сборка не падает, в логе сборки будет предупреждение `[sentry]`.
+4. Проверка: войдите админом и откройте `/api/admin/sentry-test`. В Sentry появится «Sentry test error», в логах Vercel — строка `unhandled request error` с тем же `requestId`.
+5. В Sentry: Settings → Security & Privacy включите Data Scrubber и «Prevent Storing of IP Addresses» как вторую линию защиты. В Alerts заведите правила «новая проблема» и «резкий рост событий» с уведомлением на почту, в Telegram или Slack.
+
+### Логи и ответы API
+
+`src/lib/observability/log.ts`: `log.info / warn / error(msg, fields)`. В проде это одна JSON-строка на событие (`level`, `time`, `msg`, `route`, `requestId`, `userId`, `err` со стеком), локально — читаемый текст. Значения проходят ту же чистку, что и события Sentry.
+
+Ошибки в route handlers (`src/lib/api-error.ts`):
+
+- `errorResponse(err, { route })` в `catch`. Битый JSON → 400 «Некорректный запрос». `Error` с русским текстом (так в коде бросаются ошибки валидации и бизнес-правил) → 400 или переданный `status` с этим текстом. Всё остальное → 500.
+- `serverErrorResponse(err, { route })` — сразу 500.
+- Тело 500: `{ "error": "Что-то пошло не так. Попробуйте ещё раз.", "requestId": "…" }`. Детали ошибки остаются в логе и Sentry. `requestId` — это `x-vercel-id` на Vercel или `x-request-id` от nginx/балансировщика, иначе новый UUID. По нему ошибка ищется в Vercel → Logs и в Sentry (тег `requestId`).
+- Необработанные исключения пишутся в лог как `unhandled request error` с маршрутом, `requestId`, `userId` и `digest` (код, который видит пользователь на экране ошибки).
+
+Хранить логи дольше и алертить по ним: Vercel Log Drains (тариф Pro) в Better Stack, Axiom или Datadog, правило на `"level":"error"`.
+
+### Health check
+
+`GET /api/health` — публичный, без кэша:
+
+```json
+{ "status": "ok", "ok": true, "checks": { "database": { "status": "ok", "latencyMs": 4 }, "storage": { "status": "ok" } } }
+```
+
+- `200`, `"status":"ok"` — всё в порядке.
+- `200`, `"status":"degraded"` — база доступна, но не настроено файловое хранилище: загрузки не пройдут.
+- `503`, `"status":"down"` — база не ответила за 5 секунд или недоступна.
+
+Причины сбоя наружу не отдаются, они в логе (`health check: database unavailable`). `HEAD /api/health` отвечает тем же кодом.
+
+Каждая проверка делает запрос к базе. На Neon со scale-to-zero частые проверки не дают compute уснуть и расходуют часы. В проде scale-to-zero и так выключен (см. чек-лист); на preview и бесплатном тарифе ставьте интервал 10–15 минут.
+
+### Аптайм-мониторинг
+
+UptimeRobot (бесплатный тариф, интервал 5 минут):
+
+1. Add New Monitor → тип **Keyword**, URL `https://<домен>/api/health`.
+2. Keyword `"status":"ok"`, условие «alert when keyword not exists». Так ловятся и `down`, и `degraded`. Если нужен алерт только на падение — тип **HTTP(s)**, он срабатывает на коды не 2xx/3xx.
+3. Интервал 5 минут, timeout 30 секунд. Контакты: email и Telegram.
+
+Better Stack Uptime:
+
+1. Monitors → Create monitor → «URL doesn't contain keyword», URL `https://<домен>/api/health`, keyword `"status":"ok"`.
+2. Частота 1–3 минуты, confirmation period 1–2 минуты (не будить из-за одного сбоя), request timeout 15 секунд, регионы — Европа.
+3. Escalation: email, SMS, Telegram или Slack. Там же можно сделать статус-страницу.
+
+### Алерты Vercel и Neon
+
+- **Vercel:** уведомления о неудачных деплоях (Settings → Notifications, интеграция со Slack). В Observability смотрите 5xx и время функций; на Pro включите оповещения об аномалиях, если они есть на тарифе. Spend Management — порог расходов. Log Drains — алерты по логам (см. выше).
+- **Neon:** Monitoring показывает соединения, CPU, RAM и рабочий набор. Включите письма о лимитах и расходах. На тарифах с экспортом метрик (Datadog, OpenTelemetry → Grafana) заведите алерты: соединения близко к лимиту, CPU у потолка autoscaling. Главный сигнал «база недоступна» всё равно даёт аптайм-проверка: `/api/health` отвечает 503.
+
+### Переезд в Россию (Yandex Cloud / Selectel)
+
+Настройка не привязана ни к Vercel, ни к sentry.io:
+
+- **Ошибки.** Подходит любой Sentry-совместимый приёмник: [GlitchTip](https://glitchtip.com) (open source, совместим с Sentry SDK, нужны Postgres и Redis, хватает 1–2 ГБ RAM) или self-hosted Sentry (тяжелее, от 16 ГБ RAM). DSN того же формата `https://<key>@<host>/<project>`, меняется только `NEXT_PUBLIC_SENTRY_DSN`. Для source maps задайте `SENTRY_URL` своего сервера и токен. Если ваша версия GlitchTip не принимает source maps с debug ID, не задавайте `SENTRY_AUTH_TOKEN`: ошибки придут, но со стеком по минифицированному коду. Трассы отправляются классическими транзакциями (`traceLifecycle: "static"`), их принимают и GlitchTip, и self-hosted Sentry. Session Replay и tunnel-маршрут не используются.
+- **Персональные данные.** В события уходит только id пользователя. Со своим приёмником в РФ данные не покидают страну, это проще с точки зрения 152-ФЗ.
+- **Окружение и релиз.** Без Vercel задайте `NEXT_PUBLIC_SENTRY_ENVIRONMENT=production`. Release берётся из `SENTRY_RELEASE`, CI-переменных (`GITHUB_SHA`, `CI_COMMIT_SHA`) или `git rev-parse HEAD` при сборке. `NEXT_PUBLIC_*` встраиваются при сборке, в Docker передавайте их как build args.
+- **Логи.** JSON в stdout без доработок читают Yandex Cloud Logging, Loki, Vector и другие сборщики. Для сквозного `requestId` пусть nginx проставляет заголовок: `proxy_set_header X-Request-Id $request_id;`.
+- **Аптайм.** `/api/health` подходит и для health check балансировщика или контейнера (ожидать код 200). Зарубежные мониторы не всегда достают до российских площадок; альтернатива — self-hosted [Uptime Kuma](https://github.com/louislam/uptime-kuma) или Yandex Monitoring с алертами.

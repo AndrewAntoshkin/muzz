@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,4 +30,11 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Source maps загружаются, только если заданы SENTRY_AUTH_TOKEN, SENTRY_ORG и SENTRY_PROJECT
+// (+ SENTRY_URL для self-hosted Sentry / GlitchTip); без них сборка идёт как обычно.
+export default withSentryConfig(nextConfig, {
+  silent: !process.env.SENTRY_AUTH_TOKEN,
+  telemetry: false,
+  widenClientFileUpload: true,
+  errorHandler: (err) => console.warn(`[sentry] source maps upload failed, build continues: ${err.message}`),
+});

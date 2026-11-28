@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { errorResponse } from "@/lib/api-error";
 import { getSession } from "@/lib/auth";
 import { limitOr429 } from "@/lib/rate-limit";
 import { signUserUpload } from "@/lib/files";
@@ -26,6 +27,6 @@ export async function POST(req: Request) {
   } catch (err) {
     const message = err instanceof Error ? err.message : "Ошибка";
     const status = message.includes("не подключено") ? 503 : 400;
-    return NextResponse.json({ error: message }, { status });
+    return errorResponse(err, { route: "POST /api/files/sign", status });
   }
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { markThreadRead, sendChatMessage } from "@/lib/accounts";
+import { errorResponse } from "@/lib/api-error";
 import { getSession } from "@/lib/auth";
 import { limitOr429 } from "@/lib/rate-limit";
 
@@ -19,8 +20,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const message = await sendChatMessage(me, id, body.text || "", body.fileId);
     return NextResponse.json({ message });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Ошибка";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return errorResponse(err, { route: "POST /api/chat/threads/[id]" });
   }
 }
 

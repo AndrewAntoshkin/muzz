@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { findUserByLogin } from "@/lib/accounts";
+import { errorResponse } from "@/lib/api-error";
 import { setSessionCookie, toSessionUser, verifyPassword } from "@/lib/auth";
 import { demoLoginEnabled } from "@/lib/env";
 import { clientIp, limitOr429 } from "@/lib/rate-limit";
@@ -34,7 +35,6 @@ export async function POST(req: Request) {
     await setSessionCookie(user, row.tokenVersion);
     return NextResponse.json({ user });
   } catch (err) {
-    console.error("login failed", err);
-    return NextResponse.json({ error: "Ошибка входа" }, { status: 400 });
+    return errorResponse(err, { route: "POST /api/auth/login", message: "Ошибка входа. Попробуйте ещё раз." });
   }
 }
