@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { rehearsalCap, parsePlan } from "@/lib/plans";
 import { rehearsalMonthKey } from "@/lib/rehearsal";
 import type { Availability, WorkspaceSettings } from "@/lib/workspace";
-import { conflict } from "./http";
+import { conflict, forbidden } from "./http";
 import { T, newId, requirePerson, requireRole } from "./common";
 import { oneOf, optBool, optOneOf, reqSavedKey, reqSlug, reqStr } from "./validate";
 import { DEFAULT_SETTINGS } from "./snapshot";
@@ -77,7 +77,10 @@ export async function patchSettings(v: Viewer, body: Record<string, unknown>) {
   const push = optBool(body.notifyPush, "notifyPush");
   if (push !== undefined) set.notifyPush = push;
   const plan = optOneOf(body.plan, ["standard", "pro", "premium"] as const, "plan");
-  if (plan !== undefined) set.plan = plan;
+  if (plan !== undefined) {
+    if (!v.admin) throw forbidden("Тариф меняет только администратор");
+    set.plan = plan;
+  }
   await db.update(T.userSettings).set(set).where(eq(T.userSettings.ownerSlug, v.slug));
   const [row] = await db.select().from(T.userSettings).where(eq(T.userSettings.ownerSlug, v.slug)).limit(1);
   return { settings: toSettings(row) };

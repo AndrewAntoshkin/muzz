@@ -16,7 +16,7 @@ export async function POST() {
       return NextResponse.json({ error: "Не удалось создать демо" }, { status: 500 });
     }
     const user = toSessionUser(row);
-    await setSessionCookie(user);
+    await setSessionCookie(user, row.tokenVersion);
     return NextResponse.json({ user });
   } catch (err) {
     return serverErrorResponse(err, { route: "POST /api/auth/demo", message: "Ошибка демо-входа" });
