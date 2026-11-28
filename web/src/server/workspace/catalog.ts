@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { isDeadlinePast } from "@/lib/deadline";
 import { PROJECT_STATUSES, type Casting, type Project } from "@/lib/productions";
@@ -14,6 +14,7 @@ import {
   ownedProject,
   requireRole,
 } from "./common";
+import { responseCounts } from "./lists";
 import { rowToCasting, rowToProject } from "./mappers";
 import { optBool, optDate, optStr, optUrl, oneOf, reqStr } from "./validate";
 import type { Viewer } from "./viewer";
@@ -54,12 +55,9 @@ async function projectDto(slug: string): Promise<Project> {
 async function castingDto(slug: string): Promise<Casting> {
   const [row] = await db.select().from(T.castings).where(eq(T.castings.slug, slug)).limit(1);
   const [proj] = await db.select({ slug: T.projects.slug }).from(T.projects).where(eq(T.projects.id, row.projectId)).limit(1);
-  const [{ n }] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(T.applications)
-    .where(eq(T.applications.castingId, row.id));
+  const counts = await responseCounts([row.id]);
   const owner = (await lookupPeople([row.ownerSlug])).get(row.ownerSlug);
-  return rowToCasting(row, proj.slug, n, owner?.name);
+  return rowToCasting(row, proj.slug, counts.get(row.id) ?? 0, owner?.name);
 }
 
 /* ───────────────────────── projects ───────────────────────── */

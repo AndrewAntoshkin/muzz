@@ -6,15 +6,7 @@ import type { Casting, Project } from "@/lib/productions";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { profileSlug } from "@/lib/roles";
 import {
-  allCastings,
-  allProjects,
-  castingsOfCd,
-  castingsOfProject,
-  findCasting,
-  findProject,
   nowTime,
-  projectsOfCd,
-  responseCount,
   threadsFor,
   unreadCount,
   type AppKind,
@@ -24,13 +16,26 @@ import {
   type CastingPin,
   type ChatLine,
   type ChatThread,
+  type FeedPost,
   type ProfilePatch,
   type RoleLayout,
+  type WorkspaceCounts,
+  type WorkspaceSession,
   type WorkspaceSettings,
-  type WorkspaceState,
+  type WorkspaceView,
 } from "@/lib/workspace";
 import { rehearsalMonthKey, rehearsalsUsed } from "@/lib/rehearsal";
 import { useAuth } from "./AuthProvider";
+import {
+  dropApplication,
+  dropCasting,
+  dropProject,
+  entities,
+  patchApplication,
+  patchCasting,
+  patchProject,
+  useEntities,
+} from "./workspace-store";
 
 const POLL_MS = 45_000;
 const FOCUS_REFRESH_MIN_MS = 10_000;
@@ -44,23 +49,53 @@ const DEFAULT_SETTINGS: WorkspaceSettings = {
   rehearsalsMonth: "",
 };
 
-function emptyState(slug: string, role: WorkspaceState["me"]["role"]): WorkspaceState {
+const EMPTY_COUNTS: WorkspaceCounts = {
+  openCastings: 0,
+  myProjects: 0,
+  myCastings: 0,
+  myApplications: 0,
+  invited: 0,
+  incoming: 0,
+  shortlisted: 0,
+  myPosts: 0,
+  following: 0,
+  followers: 0,
+};
+
+function emptyState(slug: string, role: WorkspaceSession["me"]["role"]): WorkspaceSession {
   return {
     me: { slug, role, demo: false },
     inboxSeenAt: 0,
-    projects: [],
-    castings: [],
-    applications: [],
-    posts: [],
-    threads: [],
-    saved: [],
     settings: DEFAULT_SETTINGS,
+    saved: [],
+    shortlist: [],
     pulses: [],
     profilePatches: {},
     boards: [],
-    shortlist: [],
     roleLayout: [],
+    threads: [],
+    counts: EMPTY_COUNTS,
+    activity: [],
+    picks: [],
+    castings: [],
+    projects: [],
   };
+}
+
+function byCreatedDesc<T extends { createdAt?: number }>(a: T, b: T) {
+  return (b.createdAt ?? 0) - (a.createdAt ?? 0);
+}
+
+function groupBy<T>(items: T[], keyOf: (item: T) => string) {
+  const out = new Map<string, T[]>();
+  for (const item of items) {
+    const k = keyOf(item);
+    const list = out.get(k);
+    if (list) list.push(item);
+    else out.set(k, [item]);
+  }
+  for (const list of out.values()) list.sort(byCreatedDesc as (a: T, b: T) => number);
+  return out;
 }
 
 const STATUS_FLASH: Record<AppStatus, string> = {
@@ -95,8 +130,9 @@ function useWorkspaceValue() {
   const userId = user?.id ?? null;
   const fallbackSlug = profileSlug(cfg);
 
-  const [state, setState] = useState<WorkspaceState>(() => emptyState(fallbackSlug, role));
+  const [state, setState] = useState<WorkspaceSession>(() => emptyState(fallbackSlug, role));
   const stateRef = useRef(state);
+  const data = useEntities();
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -140,11 +176,12 @@ function useWorkspaceValue() {
       if (busy() && !opts?.force) return;
       lastFetch.current = Date.now();
       try {
-        const snap = await request<WorkspaceState>("GET", "/api/workspace");
+        const snap = await request<WorkspaceSession>("GET", "/api/workspace");
         if (viewKeyRef.current !== key) return;
         if (busy() && !opts?.force) return;
         setState(snap);
         stateRef.current = snap;
+        entities.put({ castings: snap.castings, projects: snap.projects, applications: snap.activity });
         setThreads((prev) => (snap.me.demo ? (prev.length ? prev : snap.threads) : []));
         setLoadError(null);
         setLoadedKey(key);
@@ -162,6 +199,7 @@ function useWorkspaceValue() {
   /* eslint-disable react-hooks/set-state-in-effect -- смена пользователя/роли сбрасывает снимок и запускает загрузку */
   useEffect(() => {
     if (authLoading) return;
+    entities.reset(viewKey, role);
     if (!viewKey) {
       setLoadedKey(null);
       return;
@@ -195,7 +233,7 @@ function useWorkspaceValue() {
 
   /* ───────────── помощники для мутаций ───────────── */
 
-  const update = useCallback((fn: (prev: WorkspaceState) => WorkspaceState) => {
+  const update = useCallback((fn: (prev: WorkspaceSession) => WorkspaceSession) => {
     const next = fn(stateRef.current);
     if (next === stateRef.current) return;
     stateRef.current = next;
@@ -206,8 +244,15 @@ function useWorkspaceValue() {
    * Выполнить серверную операцию, пока интерфейс уже показывает ожидаемый результат (optimistic).
    * При ошибке — понятное сообщение и перечитывание правды с сервера, а не молчаливая потеря.
    */
+  const syncTimer = useRef<number | undefined>(undefined);
+  /** Счётчики и «последние события» живут в снимке сессии — после изменений состава перечитываем его (одним запросом на серию). */
+  const resync = useCallback(() => {
+    window.clearTimeout(syncTimer.current);
+    syncTimer.current = window.setTimeout(() => void refresh(), 400);
+  }, [refresh]);
+
   const mutate = useCallback(
-    async <T,>(op: () => Promise<T>, opts?: { onError?: (err: ApiError) => void }): Promise<T | null> => {
+    async <T,>(op: () => Promise<T>, opts?: { onError?: (err: ApiError) => void; sync?: boolean }): Promise<T | null> => {
       inflight.current += 1;
       let failed = false;
       try {
@@ -222,9 +267,10 @@ function useWorkspaceValue() {
         inflight.current -= 1;
         // После успеха берём ответ сервера как есть; после ошибки — перечитываем правду, чтобы не остаться с «призрачным» состоянием.
         if (failed && !busy()) void refresh();
+        else if (!failed && opts?.sync) resync();
       }
     },
-    [flash, refresh, busy],
+    [flash, refresh, resync, busy],
   );
 
   /** Группируем частые правки (перетаскивание, набор текста) в один запрос на ключ. */
@@ -257,85 +303,114 @@ function useWorkspaceValue() {
   const me = state.me;
   const mySlug = loadedKey === viewKey && viewKey ? me.slug : fallbackSlug;
 
-  const projects = useMemo(() => allProjects(state), [state]);
-  const castings = useMemo(() => allCastings(state), [state]);
-  const threadList = useMemo(() => threadsFor({ ...state, threads }, role), [state, threads, role]);
-  const unread = useMemo(() => unreadCount({ ...state, threads }, role), [state, threads, role]);
+  const threadList = useMemo(() => threadsFor({ threads }, role), [threads, role]);
+  const unread = useMemo(() => unreadCount({ threads }, role), [threads, role]);
 
-  const myApplications = useMemo(() => {
-    if (role === "actor") return state.applications.filter((a) => a.actorSlug === mySlug);
-    if (role === "agent") return state.applications.filter((a) => a.source === "agent");
-    return state.applications;
-  }, [state.applications, role, mySlug]);
+  /** Последние события по откликам — из снимка, но с учётом правок, сделанных после него. */
+  const activity = useMemo(
+    () => state.activity.map((a) => data.applications[a.id]).filter((a): a is Application => Boolean(a)),
+    [state.activity, data.applications],
+  );
+  const picks = useMemo(
+    () => state.picks.map((slug) => data.castings[slug]).filter((c): c is Casting => Boolean(c)),
+    [state.picks, data.castings],
+  );
+  const knownCastings = useMemo(() => Object.values(data.castings), [data.castings]);
+  const knownProjects = useMemo(() => Object.values(data.projects), [data.projects]);
+  const castingsByProject = useMemo(() => groupBy(knownCastings, (c) => c.projectSlug), [knownCastings]);
+  const applicationsByCasting = useMemo(
+    () => groupBy(Object.values(data.applications), (a) => a.castingSlug),
+    [data.applications],
+  );
+  const view = useMemo<WorkspaceView>(
+    () => ({
+      threads,
+      saved: state.saved,
+      pulses: state.pulses,
+      applications: activity,
+      castings: knownCastings,
+      projects: knownProjects,
+      picks,
+    }),
+    [threads, state.saved, state.pulses, activity, knownCastings, knownProjects, picks],
+  );
+
+  const addActivity = useCallback(
+    (app: Application) => update((prev) => ({ ...prev, activity: [app, ...prev.activity.filter((a) => a.id !== app.id)] })),
+    [update],
+  );
 
   /* ───────────── отклики ───────────── */
 
   const applyToCasting = useCallback(
     async (castingSlug: string, kind: AppKind = "selftape", tape?: Application["tape"]) => {
-      const casting = findCasting(stateRef.current, castingSlug);
+      const casting = entities.get().castings[castingSlug];
       if (casting?.status === "closed") {
         flash("Набор на эту роль закрыт");
         return false;
       }
-      const res = await mutate(() =>
-        request<{ application: Application }>("POST", "/api/workspace/applications", {
-          mode: "apply",
-          castingSlug,
-          kind: kind === "apply" ? "apply" : "selftape",
-          note: kind === "selftape" ? "Самопроба отправлена из «Кадра»." : "",
-          tape,
-        }),
+      const res = await mutate(
+        () =>
+          request<{ application: Application }>("POST", "/api/workspace/applications", {
+            mode: "apply",
+            castingSlug,
+            kind: kind === "apply" ? "apply" : "selftape",
+            note: kind === "selftape" ? "Самопроба отправлена из «Кадра»." : "",
+            tape,
+          }),
+        { sync: true },
       );
       if (!res) return false;
-      update((prev) => ({
-        ...prev,
-        applications: [res.application, ...prev.applications.filter((a) => a.id !== res.application.id)],
-        castings: prev.castings.map((c) => (c.slug === castingSlug ? { ...c, responses: c.responses + 1 } : c)),
-      }));
+      entities.put({ applications: [res.application] });
+      patchCasting(castingSlug, (c) => ({ ...c, responses: c.responses + 1 }));
+      addActivity(res.application);
+      entities.invalidate("applications");
       flash(kind === "selftape" ? "Самопроба отправлена" : "Отклик отправлен");
       return true;
     },
-    [flash, mutate, request, update],
+    [addActivity, flash, mutate, request],
   );
 
   const proposeActor = useCallback(
     async (castingSlug: string, person: PersonRef, note: string) => {
-      const res = await mutate(() =>
-        request<{ application: Application }>("POST", "/api/workspace/applications", {
-          mode: "propose",
-          castingSlug,
-          actorSlug: person.slug,
-          note,
-        }),
+      const res = await mutate(
+        () =>
+          request<{ application: Application }>("POST", "/api/workspace/applications", {
+            mode: "propose",
+            castingSlug,
+            actorSlug: person.slug,
+            note,
+          }),
+        { sync: true },
       );
       if (!res) return false;
-      update((prev) => ({
-        ...prev,
-        applications: [res.application, ...prev.applications],
-        castings: prev.castings.map((c) => (c.slug === castingSlug ? { ...c, responses: c.responses + 1 } : c)),
-      }));
+      entities.put({ applications: [res.application] });
+      patchCasting(castingSlug, (c) => ({ ...c, responses: c.responses + 1 }));
+      addActivity(res.application);
+      entities.invalidate("applications");
       flash(`${person.name} предложен(а) на роль`);
       return true;
     },
-    [flash, mutate, request, update],
+    [addActivity, flash, mutate, request],
   );
 
   /** Пригласить человека на кастинг. Честно сообщает, увидит ли он приглашение в «Кадре». */
   const inviteActor = useCallback(
     async (castingSlug: string, person: PersonRef, note = "") => {
-      const res = await mutate(() =>
-        request<{ application: Application; created: boolean; notified: boolean }>("POST", "/api/workspace/applications", {
-          mode: "invite",
-          castingSlug,
-          actorSlug: person.slug,
-          note,
-        }),
+      const res = await mutate(
+        () =>
+          request<{ application: Application; created: boolean; notified: boolean }>("POST", "/api/workspace/applications", {
+            mode: "invite",
+            castingSlug,
+            actorSlug: person.slug,
+            note,
+          }),
+        { sync: true },
       );
       if (!res) return { ok: false as const, notified: false };
-      update((prev) => ({
-        ...prev,
-        applications: [res.application, ...prev.applications.filter((a) => a.id !== res.application.id)],
-      }));
+      entities.put({ applications: [res.application] });
+      addActivity(res.application);
+      entities.invalidate("applications");
       flash(
         res.notified
           ? `${person.name} увидит приглашение в «Откликах»`
@@ -343,24 +418,23 @@ function useWorkspaceValue() {
       );
       return { ok: true as const, notified: res.notified };
     },
-    [flash, mutate, request, update],
+    [addActivity, flash, mutate, request],
   );
 
   const setAppStatus = useCallback(
     async (id: string, status: AppStatus) => {
-      const before = stateRef.current.applications.find((a) => a.id === id);
-      update((prev) => ({
-        ...prev,
-        applications: prev.applications.map((a) => (a.id === id ? { ...a, status } : a)),
-      }));
-      const res = await mutate(() =>
-        request<{ application: Application; notified: boolean }>("PATCH", `/api/workspace/applications/${id}`, { status }),
+      const before = entities.get().applications[id];
+      patchApplication(id, (a) => ({ ...a, status }));
+      const res = await mutate(
+        () => request<{ application: Application; notified: boolean }>("PATCH", `/api/workspace/applications/${id}`, { status }),
+        { sync: true },
       );
-      if (!res) return false;
-      update((prev) => ({
-        ...prev,
-        applications: prev.applications.map((a) => (a.id === id ? res.application : a)),
-      }));
+      if (!res) {
+        if (before) entities.put({ applications: [before] });
+        return false;
+      }
+      entities.put({ applications: [res.application] });
+      addActivity(res.application);
       if (status === "invited" && !res.notified) {
         flash(`Статус изменён. У ${before?.actorName ?? "актёра"} нет аккаунта в «Кадре» — уведомить его здесь не получится`);
       } else {
@@ -368,22 +442,21 @@ function useWorkspaceValue() {
       }
       return true;
     },
-    [flash, mutate, request, update],
+    [addActivity, flash, mutate, request],
   );
 
   const withdrawApplication = useCallback(
     async (id: string) => {
-      const prev = stateRef.current.applications.find((a) => a.id === id);
-      update((s) => ({ ...s, applications: s.applications.filter((a) => a.id !== id) }));
-      const ok = await mutate(() => request("DELETE", `/api/workspace/applications/${id}`));
+      const prev = entities.get().applications[id];
+      dropApplication(id);
+      const ok = await mutate(() => request("DELETE", `/api/workspace/applications/${id}`), { sync: true });
       if (ok) {
-        if (prev) {
-          update((s) => ({
-            ...s,
-            castings: s.castings.map((c) => (c.slug === prev.castingSlug ? { ...c, responses: Math.max(0, c.responses - 1) } : c)),
-          }));
-        }
+        if (prev) patchCasting(prev.castingSlug, (c) => ({ ...c, responses: Math.max(0, c.responses - 1) }));
+        update((s) => ({ ...s, activity: s.activity.filter((a) => a.id !== id) }));
+        entities.invalidate("applications");
         flash("Отклик отозван");
+      } else if (prev) {
+        entities.put({ applications: [prev] });
       }
       return Boolean(ok);
     },
@@ -394,57 +467,54 @@ function useWorkspaceValue() {
 
   const addProject = useCallback(
     async (draft: ProjectDraft) => {
-      const res = await mutate(() => request<{ project: Project }>("POST", "/api/workspace/projects", draft));
+      const res = await mutate(() => request<{ project: Project }>("POST", "/api/workspace/projects", draft), { sync: true });
       if (!res) return null;
-      update((prev) => ({ ...prev, projects: [res.project, ...prev.projects] }));
+      entities.put({ projects: [res.project] });
+      entities.invalidate("projects");
       flash("Проект создан");
       return res.project.slug;
     },
-    [flash, mutate, request, update],
+    [flash, mutate, request],
   );
 
   const updateProject = useCallback(
     async (projectSlug: string, patch: Partial<Project>) => {
-      update((prev) => ({
-        ...prev,
-        projects: prev.projects.map((p) => (p.slug === projectSlug ? { ...p, ...patch } : p)),
-      }));
+      const before = entities.get().projects[projectSlug];
+      patchProject(projectSlug, (p) => ({ ...p, ...patch }));
       const res = await mutate(() => request<{ project: Project }>("PATCH", `/api/workspace/projects/${encodeURIComponent(projectSlug)}`, clearable(patch)));
-      if (!res) return false;
-      update((prev) => ({
-        ...prev,
-        projects: prev.projects.map((p) => (p.slug === projectSlug ? res.project : p)),
-      }));
+      if (!res) {
+        if (before) entities.put({ projects: [before] });
+        return false;
+      }
+      entities.put({ projects: [res.project] });
       flash("Проект обновлён");
       return true;
     },
-    [flash, mutate, request, update],
+    [flash, mutate, request],
   );
 
   const archiveProject = useCallback(
     async (projectSlug: string) => {
-      const ok = await mutate(() => request("DELETE", `/api/workspace/projects/${encodeURIComponent(projectSlug)}`));
+      const ok = await mutate(() => request("DELETE", `/api/workspace/projects/${encodeURIComponent(projectSlug)}`), { sync: true });
       if (!ok) return false;
-      update((prev) => ({
-        ...prev,
-        projects: prev.projects.filter((p) => p.slug !== projectSlug),
-        castings: prev.castings.filter((c) => c.projectSlug !== projectSlug),
-      }));
+      dropProject(projectSlug);
+      entities.invalidate("projects", "castings");
       flash("Проект перенесён в архив");
       return true;
     },
-    [flash, mutate, request, update],
+    [flash, mutate, request],
   );
 
   const addCasting = useCallback(
     async (draft: CastingDraft) => {
-      const res = await mutate(() => request<{ casting: Casting }>("POST", "/api/workspace/castings", draft));
+      const res = await mutate(() => request<{ casting: Casting }>("POST", "/api/workspace/castings", draft), { sync: true });
       if (!res) return null;
-      update((prev) => ({ ...prev, castings: [res.casting, ...prev.castings] }));
+      entities.put({ castings: [res.casting] });
+      entities.invalidate("castings", "projects");
       flash("Кастинг опубликован");
       return res.casting.slug;
     },
-    [flash, mutate, request, update],
+    [flash, mutate, request],
   );
 
   const updateCasting = useCallback(
@@ -453,20 +523,24 @@ function useWorkspaceValue() {
       const { deadline: _label, responses: _count, ...body } = patch;
       void _label;
       void _count;
-      update((prev) => ({
-        ...prev,
-        castings: prev.castings.map((c) => (c.slug === castingSlug ? { ...c, ...body } : c)),
-      }));
-      const res = await mutate(() => request<{ casting: Casting }>("PATCH", `/api/workspace/castings/${encodeURIComponent(castingSlug)}`, clearable(body)));
-      if (!res) return false;
-      update((prev) => ({
-        ...prev,
-        castings: prev.castings.map((c) => (c.slug === castingSlug ? res.casting : c)),
-      }));
+      const before = entities.get().castings[castingSlug];
+      patchCasting(castingSlug, (c) => ({ ...c, ...body }));
+      const statusChange = body.status !== undefined || body.deadlineOn !== undefined;
+      const res = await mutate(
+        () => request<{ casting: Casting }>("PATCH", `/api/workspace/castings/${encodeURIComponent(castingSlug)}`, clearable(body)),
+        { sync: statusChange },
+      );
+      if (!res) {
+        if (before) entities.put({ castings: [before] });
+        return false;
+      }
+      entities.put({ castings: [res.casting] });
+      // Закрытие/продление меняет фильтр «открытые» — списки перечитаются.
+      if (statusChange) entities.invalidate("castings");
       if (!opts?.quiet) flash("Кастинг обновлён");
       return true;
     },
-    [flash, mutate, request, update],
+    [flash, mutate, request],
   );
 
   const closeCasting = useCallback(
@@ -489,34 +563,28 @@ function useWorkspaceValue() {
 
   const archiveCasting = useCallback(
     async (castingSlug: string) => {
-      const ok = await mutate(() => request("DELETE", `/api/workspace/castings/${encodeURIComponent(castingSlug)}`));
+      const ok = await mutate(() => request("DELETE", `/api/workspace/castings/${encodeURIComponent(castingSlug)}`), { sync: true });
       if (!ok) return false;
-      update((prev) => ({ ...prev, castings: prev.castings.filter((c) => c.slug !== castingSlug) }));
+      dropCasting(castingSlug);
+      entities.invalidate("castings", "projects");
       flash("Кастинг перенесён в архив");
       return true;
     },
-    [flash, mutate, request, update],
+    [flash, mutate, request],
   );
 
   /* ───────────── лента, статус, профиль ───────────── */
 
   const addPost = useCallback(
     async (text: string) => {
-      const res = await mutate(() =>
-        request<{ post: { id: string; createdAt: number } }>("POST", "/api/workspace/posts", { text }),
-      );
+      const res = await mutate(() => request<{ post: FeedPost }>("POST", "/api/workspace/posts", { text }), { sync: true });
       if (!res) return false;
-      update((prev) => ({
-        ...prev,
-        posts: [
-          { id: res.post.id, authorRole: role, authorName: cfg.name, authorAvatar: cfg.avatar, text, createdAt: res.post.createdAt },
-          ...prev.posts,
-        ],
-      }));
+      entities.put({ posts: [res.post] });
+      entities.invalidate("feed");
       flash("Пост опубликован в ленте");
       return true;
     },
-    [cfg.avatar, cfg.name, flash, mutate, request, role, update],
+    [flash, mutate, request],
   );
 
   const publishStatus = useCallback(
@@ -685,6 +753,7 @@ function useWorkspaceValue() {
     const ok = await mutate(() => request("POST", "/api/workspace/reset-demo"));
     if (!ok) return;
     setThreads([]);
+    entities.reset(viewKeyRef.current, roleRef.current);
     await refresh({ force: true });
     flash("Демо-данные сброшены");
   }, [flash, mutate, refresh, request]);
@@ -740,12 +809,13 @@ function useWorkspaceValue() {
     cfg,
     /** Чьими глазами смотрим: slug анкеты (или демо-персоны) и признак демо. */
     me: { slug: mySlug, role, demo: me.demo },
-    state,
-    projects,
-    castings,
-    applications: state.applications,
-    myApplications,
-    posts: state.posts,
+    /** Колокольчик и ассистент: переписка, избранное, статусы и последние события. */
+    view,
+    counts: state.counts,
+    /** Последние изменения по «моим» откликам (по роли), свежие сверху. */
+    activity,
+    /** Открытые кастинги для подборки ассистента (актёр). */
+    picks,
     pulses: state.pulses,
     boards: state.boards,
     shortlist: state.shortlist,
@@ -756,15 +826,16 @@ function useWorkspaceValue() {
     saved: state.saved,
     settings: state.settings,
     inboxSeenAt: state.inboxSeenAt,
-    getProject: (slug: string) => findProject(state, slug),
-    getCasting: (slug: string) => findCasting(state, slug),
-    castingsForProject: (slug: string) => castingsOfProject(state, slug),
-    projectsForCd: (slug: string) => projectsOfCd(state, slug),
-    castingsForCd: (slug: string) => castingsOfCd(state, slug),
-    responseCount: (c: Casting) => responseCount(state, c),
+    /** Уже загруженные сущности; страницы дозагружают нужное через хуки из workspace-store. */
+    getProject: (slug: string) => data.projects[slug] ?? null,
+    getCasting: (slug: string) => data.castings[slug] ?? null,
+    getApplication: (id: string) => data.applications[id] ?? null,
+    castingsForProject: (slug: string) => castingsByProject.get(slug) ?? [],
+    applicationsForCasting: (slug: string) => applicationsByCasting.get(slug) ?? [],
+    responseCount: (c: Casting) => c.responses,
     isShortlisted: (personSlug: string) => state.shortlist.some((p) => p.slug === personSlug),
     alreadyApplied: (castingSlug: string) =>
-      state.applications.some((a) => a.castingSlug === castingSlug && a.actorSlug === mySlug && a.source === "actor"),
+      (applicationsByCasting.get(castingSlug) ?? []).some((a) => a.actorSlug === mySlug && a.source === "actor"),
     applyToCasting,
     proposeActor,
     inviteActor,
@@ -794,6 +865,8 @@ function useWorkspaceValue() {
     bumpRehearsal,
     markInboxSeen,
     resetDemo,
+    /** Перечитать снимок сессии (счётчики) после изменений вне этого хука — например, подписок. */
+    resync,
     flash,
   };
 }
