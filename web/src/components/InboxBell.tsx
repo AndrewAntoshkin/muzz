@@ -73,7 +73,7 @@ const DELAYED_STATUS = new Set(["degraded", "polling", "offline"]);
  */
 function useServerInbox(): Inbox {
   const { role, cfg } = useAuth();
-  const { state: workspace, settings, ready: workspaceReady, inboxSeenAt, markInboxSeen } = useWorkspace();
+  const { view: workspace, settings, ready: workspaceReady, inboxSeenAt, markInboxSeen } = useWorkspace();
   const { state, store } = useNotifications();
   const snapshot = useRealtimeSnapshot();
   const [highlight, setHighlight] = useState<Set<string>>(() => new Set());
