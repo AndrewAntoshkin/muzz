@@ -12,6 +12,7 @@ export async function middleware(req: NextRequest) {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/assets") ||
+    pathname.startsWith("/media/") ||
     pathname === "/favicon.ico" ||
     pathname.endsWith(".svg") ||
     pathname.endsWith(".png") ||
