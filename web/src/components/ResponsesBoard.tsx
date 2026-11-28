@@ -11,6 +11,7 @@ import {
 } from "@/lib/workspace";
 import { withRole, type RoleId } from "@/lib/roles";
 import type { Casting, Project } from "@/lib/productions";
+import { MediaImage } from "./MediaImage";
 
 function statusTag(status: AppStatus) {
   if (status === "invited" || status === "shortlist") return "tag-green";
@@ -91,7 +92,11 @@ export function ResponseTape({
   const inner = (
     <>
       <span className="response-tape__frame">
-        {tape.poster ? <img src={tape.poster} alt="" /> : <span className="response-tape__ph" />}
+        {tape.poster ? (
+          <MediaImage src={tape.poster} variant="thumb" sizes="(max-width: 640px) 72px, 148px" alt="" />
+        ) : (
+          <span className="response-tape__ph" />
+        )}
         <span className="response-tape__play" aria-hidden>
           ▶
         </span>

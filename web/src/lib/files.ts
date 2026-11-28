@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { FILE_KIND_MAX_BYTES, kindFromMime, parseFileKind, type FileKind } from "@/lib/file-kinds";
 import { newId } from "@/lib/identity";
+import { ensureUploadImage } from "@/lib/media/images";
 import {
   assertObjectReady,
   createUploadTarget,
@@ -20,6 +21,8 @@ export type StoredFile = {
   mime: string;
   bytes: number;
   kind: FileKind;
+  /** Для фото: сжатый вариант (card.webp), из него выводятся остальные размеры. `url` — оригинал. */
+  imageUrl?: string;
 };
 
 function safeName(name: string) {
@@ -146,20 +149,39 @@ export async function markFileReady(id: string, url: string, storageKey?: string
     .where(eq(files.id, id));
 }
 
-export async function completeUserUpload(id: string, userId: string, extra?: { url?: string; storageKey?: string }) {
+/**
+ * Сжатые варианты фото: в профиль и каталог уходит `imageUrl`, а не оригинал. Набор лежит
+ * под id файла, поэтому повторное завершение загрузки ничего не пересчитывает.
+ */
+async function withImageVariants(file: StoredFile, storageKey: string): Promise<StoredFile> {
+  if (file.kind !== "photo") return file;
+  const maxBytes = Math.min(file.bytes, FILE_KIND_MAX_BYTES.photo) + 1024;
+  const imageUrl = await ensureUploadImage({ id: file.id, storageKey }, maxBytes);
+  return imageUrl ? { ...file, imageUrl } : file;
+}
+
+/** `variants` просит клиент там, где фото публикуется (профиль, постер); вложениям чата они не нужны. */
+export async function completeUserUpload(
+  id: string,
+  userId: string,
+  extra?: { url?: string; storageKey?: string; variants?: boolean },
+) {
   const row = await getOwnedFile(id, userId);
   if (!row) throw new Error("Файл не найден");
-  if (row.status === "ready") return toStoredFile(row);
+  const finish = (file: StoredFile) => (extra?.variants === true ? withImageVariants(file, row.storageKey) : file);
+  if (row.status === "ready") return finish(toStoredFile(row));
   const remote = trustedObjectUrl(extra?.url, row.storageKey);
   if (remote) {
+    const file = await finish(toStoredFile({ ...row, url: remote }));
     await markFileReady(id, remote);
-    return toStoredFile({ ...row, url: remote });
+    return file;
   }
   if (storageDriver() === "blob") {
     throw new Error("Файл не загружен");
   }
   await assertObjectReady(row.storageKey);
   const url = publicUrlFor(row.storageKey, row.id);
+  const file = await finish(toStoredFile({ ...row, url }));
   await markFileReady(id, url);
-  return toStoredFile({ ...row, url });
+  return file;
 }

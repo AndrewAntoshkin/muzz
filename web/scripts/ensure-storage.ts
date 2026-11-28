@@ -63,7 +63,8 @@ async function main() {
     console.log("blob store ready");
   }
 
-  const uploaded = await walk(localUploadDir());
+  // Сжатые фото (img/…) переносит media:migrate: им нужны свои Content-Type и Cache-Control.
+  const uploaded = (await walk(localUploadDir())).filter((file) => !file.key.startsWith("img/"));
   const remoteByKey = new Map<string, string>();
   for (const file of uploaded) {
     const info = await stat(file.path);

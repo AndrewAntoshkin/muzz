@@ -16,6 +16,7 @@ import { emptySchedule, eventVisibleInMonth, formatEventWhen, normalizeSchedule,
 import { availabilityLabel, personAvailability } from "@/lib/workspace";
 import { useEffect, useMemo, useState } from "react";
 import { AnketaTabs } from "./AnketaTabs";
+import { MediaImage } from "./MediaImage";
 import { HideIfOwn, ProfileViewerActions, WriteButton } from "./ProfileViewerActions";
 import { MonthCalendar } from "./MonthCalendar";
 import { ProfileEditModal, type ProfileEditTab } from "./ProfileEditModal";
@@ -126,7 +127,7 @@ function PhotoLightbox({ src, onClose }: { src: string; onClose: () => void }) {
         <button type="button" className="photo-lightbox__close" aria-label="Закрыть" onClick={onClose}>
           ×
         </button>
-        <img src={src} alt="" className="photo-lightbox__img" />
+        <MediaImage src={src} variant="full" sizes="min(920px, 100vw)" alt="" className="photo-lightbox__img" />
       </div>
     </div>
   );
@@ -150,7 +151,7 @@ function PhotoGrid({ photos }: { photos: PublicProfile["photos"] }) {
             onClick={() => setOpenSrc(photo.url)}
             aria-label="Открыть фото"
           >
-            <img src={photo.url} alt="" loading="lazy" />
+            <MediaImage src={photo.url} sizes="(max-width: 640px) 50vw, 200px" alt="" loading="lazy" />
           </button>
         ))}
       </div>
@@ -245,11 +246,11 @@ function Avatar({
     if (onOpen) {
       return (
         <button type="button" className="kadr-avatar-btn" onClick={() => onOpen(src)} aria-label="Открыть фото">
-          <img className={ring} src={src} alt="" />
+          <MediaImage className={ring} src={src} sizes="120px" alt="" />
         </button>
       );
     }
-    return <img className={ring} src={src} alt="" />;
+    return <MediaImage className={ring} src={src} sizes="120px" alt="" />;
   }
   return (
     <div className={`${ring} kadr-avatar--fallback`} style={{ background: person.bg || "#5C4A45" }}>
@@ -319,7 +320,7 @@ function ShowreelBlock({ data }: { data: Showreel }) {
   if (!poster) return null;
   const inner = (
     <>
-      <img className="kadr-showreel__poster" src={poster} alt="" />
+      <MediaImage className="kadr-showreel__poster" src={poster} sizes="(max-width: 640px) 100vw, 720px" alt="" />
       <div className="kadr-showreel__dim" />
       <div className="kadr-showreel__label">Showreel</div>
       {data.duration ? <div className="kadr-showreel__dur">{data.duration}</div> : null}
