@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const { files, rateLimits } = schema;
+const { files, rateLimits, authTokens } = schema;
 
 /**
  * Ежедневная уборка (Vercel Cron): просроченные счётчики rate-limit и
@@ -25,6 +25,7 @@ export async function GET(req: Request) {
     .delete(files)
     .where(and(eq(files.status, "pending"), lt(files.createdAt, dayAgo)))
     .returning({ id: files.id });
+  const tokens = await db.delete(authTokens).where(lt(authTokens.expiresAt, dayAgo)).returning({ id: authTokens.id });
 
-  return NextResponse.json({ rateLimits: limits.length, pendingFiles: pending.length });
+  return NextResponse.json({ rateLimits: limits.length, pendingFiles: pending.length, authTokens: tokens.length });
 }
