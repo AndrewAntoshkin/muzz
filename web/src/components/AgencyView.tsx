@@ -5,6 +5,7 @@ import type { AgencyPage } from "@/lib/agencies";
 import type { FaceCard } from "@/lib/people";
 import { assetSrc, initialsOf } from "@/lib/labels";
 import { profileSlug, withRole } from "@/lib/roles";
+import { MediaImage } from "./MediaImage";
 import { PersonCard } from "./PersonCard";
 import { useAuth } from "./AuthProvider";
 import { WriteButton } from "./ProfileViewerActions";
@@ -65,7 +66,7 @@ export function AgencyView({
               <div className="agency-agent-row">
                 <Link href={withRole(`/people/${agent.slug}`, role)} className="agency-agent">
                   {agentSrc ? (
-                    <img src={agentSrc} alt="" />
+                    <MediaImage src={agentSrc} sizes="56px" alt="" />
                   ) : (
                     <span className="agency-agent__ava">{agentInitials}</span>
                   )}
