@@ -1,3 +1,5 @@
+import { reportError } from "@/lib/observability/server";
+
 /**
  * Cloudflare Turnstile. Включается, когда заданы `TURNSTILE_SECRET_KEY` (сервер)
  * и `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (виджет на странице регистрации).
@@ -22,7 +24,7 @@ export async function verifyCaptcha(token: string | undefined, ip: string) {
     const data = (await res.json()) as { success?: boolean };
     return data.success === true;
   } catch (err) {
-    console.error("captcha verify failed", err);
+    reportError(err, { msg: "captcha verification request failed", level: "warning" });
     return false;
   }
 }

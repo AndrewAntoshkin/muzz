@@ -21,7 +21,13 @@ function authSecret() {
   return new TextEncoder().encode(authSecretValue());
 }
 
-export async function createSessionToken(user: SessionUser) {
+export type SessionToken = {
+  user: SessionUser;
+  /** Версия из JWT (`tv`). Старые токены без поля считаются версией 0. */
+  tokenVersion: number;
+};
+
+export async function createSessionToken(user: SessionUser, tokenVersion: number) {
   return new SignJWT({
     id: user.id,
     login: user.login,
@@ -32,6 +38,7 @@ export async function createSessionToken(user: SessionUser) {
     access: user.access,
     isDemo: user.isDemo,
     personSlug: user.personSlug,
+    tv: tokenVersion,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -39,7 +46,11 @@ export async function createSessionToken(user: SessionUser) {
     .sign(authSecret());
 }
 
-export async function readSessionToken(token: string | undefined | null): Promise<SessionUser | null> {
+function tokenVersionOf(raw: unknown) {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 0 ? raw : 0;
+}
+
+export async function readSessionToken(token: string | undefined | null): Promise<SessionToken | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, authSecret());
@@ -48,15 +59,18 @@ export async function readSessionToken(token: string | undefined | null): Promis
     // Старые демо-сессии не должны жить дальше, когда демо-вход выключен.
     if (payload.isDemo === true && !demoLoginEnabled()) return null;
     return {
-      id: payload.id,
-      login: payload.login,
-      firstName: String(payload.firstName ?? ""),
-      lastName: String(payload.lastName ?? ""),
-      name: String(payload.name ?? ""),
-      role,
-      access: parseAccess(payload.access),
-      isDemo: Boolean(payload.isDemo),
-      personSlug: typeof payload.personSlug === "string" ? payload.personSlug : null,
+      tokenVersion: tokenVersionOf(payload.tv),
+      user: {
+        id: payload.id,
+        login: payload.login,
+        firstName: String(payload.firstName ?? ""),
+        lastName: String(payload.lastName ?? ""),
+        name: String(payload.name ?? ""),
+        role,
+        access: parseAccess(payload.access),
+        isDemo: Boolean(payload.isDemo),
+        personSlug: typeof payload.personSlug === "string" ? payload.personSlug : null,
+      },
     };
   } catch {
     return null;

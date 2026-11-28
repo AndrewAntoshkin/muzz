@@ -4,7 +4,7 @@
  *   ADMIN_LOGIN=ivan ADMIN_PASSWORD='длинный-пароль' npm run db:create-admin
  */
 import { config } from "dotenv";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { hash } from "bcryptjs";
@@ -26,7 +26,15 @@ async function main() {
   const passwordHash = await hash(password, 10);
   const existing = await db.select().from(users).where(eq(users.login, login)).limit(1);
   if (existing[0]) {
-    await db.update(users).set({ access: "admin", passwordHash, isDemo: false }).where(eq(users.login, login));
+    await db
+      .update(users)
+      .set({
+        access: "admin",
+        passwordHash,
+        isDemo: false,
+        tokenVersion: sql`${users.tokenVersion} + 1`,
+      })
+      .where(eq(users.login, login));
     console.log(`updated admin ${login}`);
   } else {
     await db.insert(users).values({
