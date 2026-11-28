@@ -12,12 +12,12 @@ import { useWorkspace } from "./useWorkspace";
 
 function useInbox() {
   const { role, cfg } = useAuth();
-  const { state, settings, ready, inboxSeenAt, markInboxSeen } = useWorkspace();
+  const { view, settings, ready, inboxSeenAt, markInboxSeen } = useWorkspace();
   const [highlight, setHighlight] = useState<Set<string>>(() => new Set());
   const meSlug = profileSlug(cfg);
   const plan = parsePlan(settings.plan);
 
-  const events = useMemo(() => collectInbox(state, role, meSlug, plan), [state, role, meSlug, plan]);
+  const events = useMemo(() => collectInbox(view, role, meSlug, plan), [view, role, meSlug, plan]);
   // «Прочитано» хранится на сервере как отметка времени, поэтому одинаково на всех устройствах.
   const unreadN = ready ? events.filter((e) => e.createdAt > inboxSeenAt).length : 0;
 

@@ -1,57 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { CatalogFilterBar, CatalogSearchField } from "@/components/CatalogFilterBar";
 import { ProjectTile } from "@/components/CatalogTiles";
 import { IconCheck, IconFilm, IconFolder, IconPin, IconProject } from "@/components/icons";
+import { ListSkeleton, LoadMore } from "@/components/LoadMore";
 import { useDemoRole } from "@/components/useDemoRole";
 import { useWorkspace } from "@/components/useWorkspace";
-import {
-  CITY_FILTERS,
-  FORMAT_FILTERS,
-  PLATFORM_FILTERS,
-  PROJECT_STATUS_FILTERS,
-  matchesCity,
-  matchesPlatform,
-  projectFormats,
-  ruCount,
-} from "@/lib/labels";
-import { profileSlug, withRole } from "@/lib/roles";
+import { useDebounced, useProjectList } from "@/components/workspace-store";
+import { CITY_FILTERS, FORMAT_FILTERS, PLATFORM_FILTERS, PROJECT_STATUS_FILTERS, ruCount } from "@/lib/labels";
+import { withRole } from "@/lib/roles";
 
 export default function ProjectsPage() {
-  const { role, cfg } = useDemoRole();
-  const { projects, projectsForCd, castingsForProject } = useWorkspace();
-  const cdSlug = profileSlug(cfg);
+  const { role } = useDemoRole();
+  const { castingsForProject } = useWorkspace();
   const [q, setQ] = useState("");
   const [format, setFormat] = useState("");
   const [city, setCity] = useState("");
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
+  const query = useDebounced(q.trim(), 300);
 
-  const source = useMemo(() => {
-    if (role === "casting") return projectsForCd(cdSlug);
-    return projects;
-  }, [role, projects, projectsForCd, cdSlug]);
-
-  const list = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    return source.filter((p) => {
-      const related = castingsForProject(p.slug);
-      if (format && !projectFormats(p.kind).includes(format)) return false;
-      if (!matchesCity(p.city, city)) return false;
-      if (!matchesPlatform(p.platform, platform)) return false;
-      if (status && p.status !== status) return false;
-      if (openOnly && !related.some((c) => c.deadline !== "закрыт")) return false;
-      if (query) {
-        const hay =
-          `${p.title} ${p.studio} ${p.platform} ${p.kind} ${p.status} ${p.city} ${p.logline} ${p.text} ${p.cdName ?? ""} ${p.client ?? ""}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    });
-  }, [source, q, format, city, platform, status, openOnly, castingsForProject]);
+  // Фильтры и поиск — на сервере; кастинг-директор видит только свои проекты.
+  const list = useProjectList({
+    owner: role === "casting" ? "me" : undefined,
+    q: query,
+    format,
+    status,
+    city,
+    platform,
+    open: openOnly,
+  });
+  const filtered = Boolean(q || format || city || platform || status || openOnly);
 
   function reset() {
     setQ("");
@@ -129,19 +111,26 @@ export default function ProjectsPage() {
               onToggle: () => setOpenOnly((v) => !v),
             }}
             onReset={reset}
-            countLabel={ruCount(list.length, "проект", "проекта", "проектов")}
+            countLabel={list.total === undefined ? "…" : ruCount(list.total, "проект", "проекта", "проектов")}
           />
 
           <div className="catalog-results">
-            {list.length ? (
-              <div className="casting-grid" role="list">
-                {list.map((p) => (
-                  <ProjectTile key={p.slug} p={p} role={role} related={castingsForProject(p.slug)} />
-                ))}
-              </div>
+            {list.items.length ? (
+              <>
+                <div className="casting-grid" role="list" aria-busy={list.loading}>
+                  {list.items.map((p) => (
+                    <ProjectTile key={p.slug} p={p} role={role} related={castingsForProject(p.slug)} />
+                  ))}
+                </div>
+                <LoadMore list={list} />
+              </>
+            ) : list.loading ? (
+              <ListSkeleton />
+            ) : list.error ? (
+              <LoadMore list={list} />
             ) : (
               <p className="catalog-empty">
-                {role === "casting" && !q && !format && !city && !platform && !status && !openOnly ? (
+                {role === "casting" && !filtered ? (
                   <>
                     Пока нет проектов.{" "}
                     <Link href={withRole("/compose?type=project", role)}>Создать первый →</Link>

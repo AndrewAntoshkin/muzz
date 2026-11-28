@@ -15,8 +15,10 @@ import { assistantDigest } from "@/lib/assistant";
 import { listEvents } from "@/lib/events";
 import { canUseAssistant, openPlanModal, parsePlan } from "@/lib/plans";
 import { CoverBadge, statusKind } from "./CatalogTiles";
+import { HomeFeed } from "./HomeFeed";
 import { PersonCard } from "./PersonCard";
 import { RightRail } from "./RightRail";
+import { useCastingList, useProjectList } from "./workspace-store";
 
 const PLATFORMS = [
   { name: "Кинопоиск", count: "14 проектов", hot: "3 ищут команду", bg: "#FF5500", mark: "КП" },
@@ -42,22 +44,16 @@ export function HomeHub({
   const { role, cfg } = useDemoRole();
   const ws = useWorkspace();
   const {
-    castings,
-    projects,
-    posts,
+    counts,
     pulses,
-    myApplications,
-    applications,
     unread,
     responseCount,
     getProject,
     castingsForProject,
-    castingsForCd,
-    projectsForCd,
     toggleSaved,
     saved,
     settings,
-    state,
+    view,
   } = ws;
   const hub = cfg.hub;
   // Демо-подпись («Самопроба по «Тихому январю» отправлена») — только для демо; у настоящих пользователей нейтральный текст.
@@ -71,8 +67,8 @@ export function HomeHub({
   const cdSlug = profileSlug(cfg);
   const plan = parsePlan(settings.plan);
   const digest = useMemo(
-    () => assistantDigest(state, role, cdSlug, plan),
-    [state, role, cdSlug, plan],
+    () => assistantDigest(view, role, cdSlug, plan),
+    [view, role, cdSlug, plan],
   );
 
   const people = useMemo(() => {
@@ -87,13 +83,18 @@ export function HomeHub({
   }, [roster, preview, role, agencyId]);
   const peopleTotal = role === "agent" ? people.length : actorCount;
 
+  // На главной — только первая страница; полные списки с фильтрами живут в /castings и /projects.
+  const castingPage = useCastingList(role === "casting" ? { owner: "me", limit: 8 } : { limit: 8 });
+  const projectPage = useProjectList(role === "casting" ? { owner: "me", limit: 8 } : { limit: 4 });
+  const castingItems = castingPage.items;
+  const demo = ws.me.demo;
+
   const feedCastings = useMemo(() => {
-    if (role === "casting") return castingsForCd(cdSlug);
     if (role === "actor") {
       // В демо поднимаем «витринные» роли; у настоящих пользователей лента просто от новых к старым.
-      if (!ws.me.demo) return castings;
+      if (!demo) return castingItems;
       const preferred = ["tihiy-yanvar-second", "okno-hosts"];
-      return [...castings].sort((a, b) => {
+      return [...castingItems].sort((a, b) => {
         const ai = preferred.indexOf(a.slug);
         const bi = preferred.indexOf(b.slug);
         const av = ai === -1 ? preferred.length : ai;
@@ -101,13 +102,10 @@ export function HomeHub({
         return av - bv;
       });
     }
-    return castings;
-  }, [role, castings, castingsForCd, cdSlug]);
+    return castingItems;
+  }, [role, castingItems, demo]);
 
-  const visibleProjects = useMemo(() => {
-    if (role === "casting") return projectsForCd(cdSlug);
-    return projects;
-  }, [role, projects, projectsForCd, cdSlug]);
+  const visibleProjects = projectPage.items;
 
   const cta =
     role === "casting" ? "Смотреть отклики" : role === "agent" ? "Предложить" : "Откликнуться";
@@ -115,22 +113,22 @@ export function HomeHub({
   const metrics: [string, string, string][] =
     role === "actor"
       ? [
-          [String(castings.length), "кастингов открыто", "в ленте"],
-          [String(myApplications.length), "активных отклика", myApplications.some((a) => a.status === "invited") ? "есть приглашение" : "ждут ответа"],
+          [String(counts.openCastings), "кастингов открыто", "в ленте"],
+          [String(counts.myApplications), "активных отклика", counts.invited > 0 ? "есть приглашение" : "ждут ответа"],
           [String(unread), "непрочитанных", "в сообщениях"],
-          [String(posts.filter((p) => p.authorRole === "actor").length), "ваших постов", "в ленте"],
+          [String(counts.myPosts), "ваших постов", "в ленте"],
         ]
       : role === "casting"
         ? [
-            [String(feedCastings.length), "кастинга в работе", "ваши роли"],
-            [String(applications.filter((a) => a.source !== "casting" && feedCastings.some((c) => c.slug === a.castingSlug)).length), "входящих отклика", "на разбор"],
-            [String(applications.filter((a) => a.status === "shortlist").length), "в шорт-листе", "нужно решение"],
+            [String(counts.myCastings), "кастинга в работе", "ваши роли"],
+            [String(counts.incoming), "входящих отклика", "на разбор"],
+            [String(counts.shortlisted), "в шорт-листе", "нужно решение"],
             [String(unread), "сообщения", "актёры и агенты"],
           ]
         : [
             [String(peopleTotal), "актёров в ростере", "ваше агентство"],
-            [String(castings.length), "кастингов к разбору", "сегодня"],
-            [String(myApplications.length), "предложений отправлено", "ждут ответа"],
+            [String(counts.openCastings), "кастингов к разбору", "сегодня"],
+            [String(counts.myApplications), "предложений отправлено", "ждут ответа"],
             [String(unread), "сообщения", "от кастинг-директоров"],
           ];
 
@@ -261,23 +259,8 @@ export function HomeHub({
                   {role === "casting" ? "Все мои кастинги →" : "Все кастинги →"}
                 </Link>
               </header>
-              <div className="feed-list feed-list--compact">
-                {posts
-                  .filter((post) => (role === "actor" ? post.authorRole === "actor" : false))
-                  .slice(0, 1)
-                  .map((post) => (
-                  <article key={post.id} className="feed-card">
-                    <div className="feed-card__top">
-                      <img src={post.authorAvatar || "/assets/figma/avatar-04.png"} alt="" className="feed-card__avatar" width={40} height={40} />
-                      <div className="feed-card__who">
-                        <div className="feed-card__org">{post.authorName}</div>
-                        <div className="feed-card__meta">Пост в ленту</div>
-                      </div>
-                      <span className="tag tag-gray">Лента</span>
-                    </div>
-                    <p className="feed-card__text">{post.text}</p>
-                  </article>
-                ))}
+              <div className="feed-list feed-list--compact" aria-busy={castingPage.loading}>
+                {castingPage.initial ? <p className="hub-block__lead">Загружаем кастинги…</p> : null}
                 {(role === "casting" ? feedCastings : feedCastings.slice(0, 4)).map((p) => {
                   const project = getProject(p.projectSlug);
                   const cardHref = withRole(`/castings/${p.slug}`, role);
@@ -340,6 +323,8 @@ export function HomeHub({
               </div>
             </section>
 
+            <HomeFeed role={role} meSlug={ws.me.slug} following={counts.following} />
+
             {(role === "actor" || role === "agent") && (
               <section className="hub-block">
                 <header className="hub-block__head">
@@ -389,8 +374,9 @@ export function HomeHub({
                   {role === "casting" ? "Все мои проекты →" : "Все проекты →"}
                 </Link>
               </header>
-              <div className="feed-list feed-list--compact">
-                {(role === "casting" ? visibleProjects : visibleProjects.slice(0, 4)).map((p) => {
+              <div className="feed-list feed-list--compact" aria-busy={projectPage.loading}>
+                {projectPage.initial ? <p className="hub-block__lead">Загружаем проекты…</p> : null}
+                {visibleProjects.map((p) => {
                   const href = withRole(`/projects/${p.slug}`, role);
                   const related = castingsForProject(p.slug);
                   const urgent = related.some((c) => c.urgent && c.deadline !== "закрыт");
