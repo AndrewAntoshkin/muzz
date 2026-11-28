@@ -141,3 +141,4 @@ export const rateLimits = pgTable("rate_limits", {
 }, (t) => [index("rate_limits_reset_at_idx").on(t.resetAt)]);
 
 export * from "./schema-workspace";
+export * from "./schema-notifications";
