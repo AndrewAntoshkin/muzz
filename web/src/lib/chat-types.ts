@@ -34,4 +34,6 @@ export type ApiThread = {
   unread: boolean;
   messages: ApiMessage[];
   updatedAt: number;
+  /** До какого момента собеседник прочитал диалог (мс) — для отметки «прочитано». */
+  peerReadAt: number | null;
 };

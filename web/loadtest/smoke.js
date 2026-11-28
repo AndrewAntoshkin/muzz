@@ -44,8 +44,9 @@ export default function () {
   check(search, { "search 200": (r) => r.status === 200 });
   const chats = http.get(`${BASE}/api/chat/threads`);
   check(chats, { "chats 200": (r) => r.status === 200 });
+  // Деградированный режим realtime: так опрашивает лидер-вкладка, когда push недоступен.
   for (let i = 0; i < 3; i++) {
-    http.get(`${BASE}/api/chat/poll`);
+    http.get(`${BASE}/api/realtime?since=${Date.now() - 15000}`);
     sleep(1);
   }
   jar.clear(BASE);

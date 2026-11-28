@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Shell } from "./Shell";
 import { WorkspaceProvider } from "./useWorkspace";
 import { useAuth } from "./AuthProvider";
+import { RealtimeProvider } from "./RealtimeProvider";
 
 export function AppFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -20,7 +21,9 @@ export function AppFrame({ children }: { children: ReactNode }) {
 
   return (
     <WorkspaceProvider>
-      <Shell>{children}</Shell>
+      <RealtimeProvider>
+        <Shell>{children}</Shell>
+      </RealtimeProvider>
     </WorkspaceProvider>
   );
 }

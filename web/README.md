@@ -66,6 +66,15 @@ ADMIN_LOGIN=ivan ADMIN_PASSWORD='длинный-пароль-от-12-симво�
 
 Postgres (Neon в проде, Docker локально) — это и есть основная БД. Сейчас в ней каталог, аккаунты, чаты и метаданные файлов. Проекты, кастинги и отклики ещё в `localStorage` демо — следующий шаг перенести их в те же таблицы.
 
+## Realtime: чат и уведомления
+
+- Транспорт выбирается через env: `PUSHER_*` заданы — Pusher-совместимый провайдер (Pusher/Ably/Soketi); иначе SSE (`/api/realtime/stream`) поверх Postgres LISTEN/NOTIFY; `REALTIME_PROVIDER=poll` — только опрос `/api/realtime`.
+- Для SSE нужен непулированный URL БД (`REALTIME_DATABASE_URL` или `DATABASE_URL_UNPOOLED`); NOTIFY работает и через pooler, LISTEN — нет.
+- Каналы приватные (`private-user-<id>`), подпись выдаётся только для своего канала.
+- Уведомления: таблица `notifications` (миграция `0008`), API `/api/notifications`, `/api/notifications/read`.
+- Email — хук `src/server/notifications/email.ts` (`loadMailer`).
+- Проверка: два браузера под разными пользователями, `/messages`.
+
 ## Файлы
 
 Бинарники **не** в Postgres. Метаданные — таблица `files`, байты — диск локально или Cloudflare R2.
